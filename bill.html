@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f5f7">
+<title>VHM Bill Check</title>
+<!-- VHM Bill Check 0.1 (3 Dec 2026): checks the PokPok BILL while staff make it on the SUNMI, before Pay.
+     Separate from Scan Verify (index.html), which is not changed. It gets the same scans as PokPok: the SUNMI scanner types each
+     code into PokPok and broadcasts it; the Bill Check app passes each code to billScan(code). In a browser, type or scan into the box.
+     1. The order label starts a bill (best: tap PokPok's Note first, so the scanner types the number there).
+     2. Each item scan is matched to the order the same way Scan Verify does (🔗 links, same words, size in the code, by colour/size).
+     3. It checks: cancelled / not a Vrich order, Scan Verify complete (sv2_log), extra or wrong item, more than packed, $0 price,
+        PokPok price ≠ Vrich, item missing when the next label comes, already billed this shift.
+     Online it reads sv2_catalog, sv2_orders, sv2_log and sv2_meta (settings, links, loose); while scanning it writes NOTHING.
+     The finished bills are kept on this device (localStorage, keys vhm2_bill_*). ✅ Submit shift (0.2, 3 Dec 2026) sends them as ONE
+     compressed document per shift, sv2_log/shift_bill_<device>_<start> (kind 'shift', app 'bill') — its only online write.
+     The VHS core block below is an identical copy of the one in index.html and upload.html: never edit it here alone. -->
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Khmer:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f5f7;--card:#ffffff;--card2:#f7f8fa;--line:#d9dde5;--tx:#15171c;--mut:#5b6270;--ok:#16a34a;--bad:#dc2626;--warn:#b45309;--dup:#7c3aed;--done:#0e7490;--info:#1d4ed8;--acc:#2f6fed;--r:14px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 'Noto Sans Khmer',system-ui,-apple-system,sans-serif}
+button,input{font:inherit;color:var(--tx);font-size:16px}
+button{cursor:pointer;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:0 14px;min-height:46px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button.sm{min-height:34px;font-size:14px;padding:0 10px}
+input{background:#f1f3f6;border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:46px}
+.mut{color:var(--mut);font-size:13px}
+.top{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);padding:8px 12px;display:flex;gap:8px;align-items:center}
+.top h1{font-size:16px;margin:0;flex:1;white-space:nowrap}
+.top input{width:140px;min-height:40px;padding:6px 10px}
+.dot{width:10px;height:10px;border-radius:50%;background:#555;flex:none}.dot.on{background:#22c55e}.dot.bad{background:#ef4444}
+main{max-width:760px;margin:0 auto;padding:12px}
+.chip{font-size:13px;padding:6px 10px;border-radius:99px;background:#dcfce7;color:#166534;display:inline-block;margin-top:8px}.chip.warn{background:#fef3c7;color:#92400e}.chip.bad{background:#fee2e2;color:#991b1b}
+.scanrow{display:flex;gap:8px;margin-top:10px}
+#scanbox{flex:1;min-width:0;font-size:22px;border:2px solid var(--acc);border-radius:14px;padding:12px 14px}
+#status{margin-top:12px;border-radius:var(--r);padding:18px 14px;text-align:center;font-size:22px;font-weight:700;background:var(--card);border:2px solid var(--line);min-height:112px;display:flex;flex-direction:column;justify-content:center;gap:6px;word-break:break-word}
+#status small{font-size:15px;font-weight:400;line-height:1.35}
+#status.ok{background:var(--ok)}#status.bad{background:var(--bad)}#status.warn{background:var(--warn)}#status.dup{background:var(--dup)}#status.done{background:var(--done)}#status.info{background:var(--info)}
+#status.stop{background:#111;border-color:#ef4444;color:#fecaca}
+#status.ok,#status.bad,#status.warn,#status.dup,#status.done,#status.info{color:#fff;border-color:transparent}
+.banner{display:none;margin-top:10px;padding:12px;border-radius:12px;font-weight:700;text-align:center;cursor:pointer}.banner.warn{display:block;background:#fef3c7;color:#92400e;border:2px solid #f59e0b}.banner.lock{display:block;background:#fee2e2;color:#991b1b;border:2px solid #ef4444}
+.pwm{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}.pwm .b{background:#fff;border-radius:16px;padding:18px;max-width:420px;width:100%}.pwm h3{margin:0 0 8px}.pwm .yn{display:flex;gap:8px;margin-top:14px}.pwm .yn button{flex:1;min-height:52px}
+.sendbar{position:fixed;left:0;right:0;bottom:0;background:#111827;color:#fff;padding:12px 14px calc(env(safe-area-inset-bottom) + 12px);z-index:40}.sendbar .r{display:flex;gap:10px;align-items:center;justify-content:space-between}.sendbar .bar{height:6px;background:#374151;border-radius:3px;margin-top:8px;overflow:hidden}.sendbar .bar i{display:block;height:100%;width:100%;background:#22c55e}.sendbar button{background:#fff;color:#111;min-height:44px}
+#act{display:none;gap:8px;margin-top:8px}#act.on{display:flex}#act button{flex:1;min-height:52px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-top:12px;overflow-wrap:anywhere}
+.card h2{margin:0 0 8px;font-size:13px;letter-spacing:.04em;color:var(--mut);font-weight:700;text-transform:uppercase}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:6px 4px;border-top:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:400;font-size:12px}
+td.n{text-align:right;white-space:nowrap}th,td.nw{white-space:nowrap}tr.full td{background:#f0fdf4}tr.over td,tr.extra td{background:#fef2f2}tr.del td{opacity:.5;text-decoration:line-through}
+.tot{font-size:20px;font-weight:700;margin-top:10px}
+.flag{display:inline-block;font-size:12px;padding:1px 6px;border-radius:6px;background:#fee2e2;color:#991b1b;margin:1px 2px}.flag.w{background:#fef3c7;color:#92400e}.flag.g{background:#dcfce7;color:#166534}
+</style>
+</head>
+<body>
+<div class="top"><span id="dot" class="dot"></span><h1>🧾 VHM Bill Check</h1><input id="staff" placeholder="Your name · ឈ្មោះ" list="stafflist" autocomplete="off"><datalist id="stafflist"></datalist></div>
+<main>
+  <div id="catchip" class="chip warn">📦 Catalog: loading…</div>
+  <div id="shbanner" class="banner"></div>
+  <div class="scanrow"><input id="scanbox" placeholder="Scan · ស្កេន" autocomplete="off" inputmode="none"><button id="scango" class="pri">OK</button></div>
+  <div id="status">Ready · scan the ORDER label into PokPok's Note<small>រង់ចាំ · ស្កេនលេខ Order ជាមុន</small></div>
+  <div id="act"></div>
+  <div class="card" id="billcard" style="display:none"></div>
+  <div class="card" id="shiftcard"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ===== VHS core: shared by index.html (staff phones) and upload.html (manager). Identical copy in both files. ===== */
+const VHS = (function () {
+  'use strict';
+  const C = {};
+  C.APP = 'VHM Scan Verify';
+  C.P = 'vhm2_';                                  // localStorage prefix (never vhm_: those keys belong to the old 13.1 app)
+  C.IDB = 'vhm2_scan';
+  C.COL = { orders: 'sv2_orders', idx: 'sv2_orders_idx', log: 'sv2_log', issues: 'sv2_issues', ovr: 'sv2_overrides', cat: 'sv2_catalog', meta: 'sv2_meta' };
+  C.KEEP_DAYS = 35;
+  C.SHRINK = 0.5;                                 // an upload that loses more than 50% of the items is blocked
+  C.CHUNK = 900000;                               // bytes per catalog chunk document (Firestore limit is 1 MiB)
+  C.TZ_MS = 7 * 3600e3;                           // Cambodia, UTC+7
+
+  /* ---------- text ---------- */
+  const INVIS = /[​⁠﻿­]/g;
+  C.clean = s => (s == null ? '' : String(s)).replace(INVIS, '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+  C.nz = s => C.clean(s).toUpperCase();
+  C.toks = s => new Set(C.nz(s).split(/[\s-]+/).filter(Boolean));
+  C.esc = s => (s == null ? '' : String(s)).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // sale code = leading letters/digits of the PokPok name ("E339​អាវ", "N460 អាវ")
+  // a dot / dash / underscore right after the code is not part of it: "G872.គូសភ្នែក" and "H272. អាវ" are G872 and H272
+  C.saleOf = name => { const nm = C.nz(name), m = nm.match(/^[A-Z0-9][A-Z0-9_.-]*/), raw = m ? m[0] : (nm.split(' ')[0] || ''), sale = raw.replace(/[._-]+$/, '') || raw; return { sale, rest: nm.slice(raw.length).trim() }; };
+  C.localNow = () => new Date(Date.now() + C.TZ_MS).toISOString().replace('Z', '');      // "YYYY-MM-DDTHH:MM:SS.mmm" Cambodia time
+  C.today = () => C.localNow().slice(0, 10);
+  C.dayShift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  C.when = iso => (iso || '').slice(0, 16).replace('T', ' ');
+  C.LS = {
+    get(k, d) { try { const v = localStorage.getItem(C.P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(C.P + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+    del(k) { try { localStorage.removeItem(C.P + k); } catch (e) {} }
+  };
+  C.idb = {
+    open() { return new Promise((res, rej) => { const r = indexedDB.open(C.IDB, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+    async get(k) { try { const d = await this.open(); return await new Promise(res => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch (e) { return undefined; } },
+    async set(k, v) { try { const d = await this.open(); return await new Promise(res => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(true); t.onerror = () => res(false); }); } catch (e) { return false; } }
+  };
+
+  /* ---------- SHA-256 (plain JS, works without a secure context) ---------- */
+  const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  C.sha256 = function (str) {
+    const msg = new TextEncoder().encode(str), l = msg.length, nb = Math.ceil((l + 9) / 64) * 64, buf = new Uint8Array(nb);
+    buf.set(msg); buf[l] = 0x80;
+    const dv = new DataView(buf.buffer); dv.setUint32(nb - 8, Math.floor((l * 8) / 4294967296)); dv.setUint32(nb - 4, (l * 8) >>> 0);
+    const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19], w = new Uint32Array(64), rr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let o = 0; o < nb; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) { const s0 = rr(w[i-15],7) ^ rr(w[i-15],18) ^ (w[i-15] >>> 3), s1 = rr(w[i-2],17) ^ rr(w[i-2],19) ^ (w[i-2] >>> 10); w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0; }
+      let [a,b,c,d,e,f,g,h] = H;
+      for (let i = 0; i < 64; i++) { const S1 = rr(e,6) ^ rr(e,11) ^ rr(e,25), ch = (e & f) ^ (~e & g), t1 = (h + S1 + ch + K[i] + w[i]) >>> 0, S0 = rr(a,2) ^ rr(a,13) ^ rr(a,22), mj = (a & b) ^ (a & c) ^ (b & c), t2 = (S0 + mj) >>> 0; h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0; }
+      H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0; H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+    }
+    return H.map(x => x.toString(16).padStart(8, '0')).join('');
+  };
+  C.quick = s => { let h1 = 0x811c9dc5, h2 = 0x9747b28c; s = String(s); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2 ^ c, 0x5bd1e995); h2 ^= h2 >>> 15; } return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36); };
+  C.pinHash = (pin, salt) => C.sha256('vhm2-pin|' + salt + '|' + String(pin).trim());
+
+  /* ---------- catalogs: compressed, split into chunk documents, verified by fingerprint ----------
+   * PokPok record: [code, barcode, name, attrs, qty, price]      Vrich record: [saleCode, stockCode, desc, size, color, qty]   */
+  C.KINDS = { pok: 'PokPok product list', vrich: 'Vrich stock' };
+  C.fingerprint = recs => C.sha256(JSON.stringify(recs));
+  C.pack = obj => window.pako.gzip(new TextEncoder().encode(JSON.stringify(obj)));
+  C.unpack = u8 => JSON.parse(new TextDecoder().decode(window.pako.ungzip(u8)));
+  C.split = (u8, size) => { const out = []; size = size || C.CHUNK; for (let i = 0; i < u8.length; i += size) out.push(u8.slice(i, i + size)); return out.length ? out : [new Uint8Array(0)]; };
+  C.join = parts => { const n = parts.reduce((a, p) => a + p.length, 0), u = new Uint8Array(n); let o = 0; parts.forEach(p => { u.set(p, o); o += p.length; }); return u; };
+  C.partId = (kind, ver, i) => kind + '_' + ver + '_' + i;
+  C.checkCatalog = (obj, info) => {          // a downloaded catalog is used only if it is complete and unchanged
+    if (!obj || !Array.isArray(obj.records)) return 'The catalog data is damaged.';
+    if (info && obj.ver !== info.ver) return 'Catalog parts are from different uploads — try again in a minute.';
+    if (obj.records.length !== obj.count) return 'The catalog is incomplete (' + obj.records.length + ' of ' + obj.count + ' items).';
+    if (C.fingerprint(obj.records) !== obj.fp) return 'The catalog fingerprint does not match — the data was damaged.';
+    return '';
+  };
+  // read the catalog the meta document points to: n reads (one per chunk)
+  C.downloadCatalog = async (store, kind, info) => {
+    const parts = [];
+    for (let i = 0; i < info.parts; i++) { const d = await store.get(C.COL.cat, C.partId(kind, info.ver, i)); if (!d || d.ver !== info.ver) throw new Error('Catalog part ' + (i + 1) + ' of ' + info.parts + ' is missing (a newer upload may be in progress).'); parts.push(store.bytes(d.data)); }
+    const obj = C.unpack(C.join(parts)), bad = C.checkCatalog(obj, info);
+    if (bad) throw new Error(bad);
+    return obj;
+  };
+
+  /* ---------- PokPok index + matching (same rules as Scan Verify 13) ---------- */
+  C.pokInfo = r => { const [code, bar, name, attrs] = r, { sale, rest } = C.saleOf(name); return { code, bar, sale, price: C.price(r[5]), rest: C.toks(rest), attrs: C.toks(attrs), label: (sale + ' ' + rest + ' ' + C.nz(attrs).replace(/-/g, ' ')).replace(/\s+/g, ' ').trim() }; };
+  // barcode/code -> info. An item's own Code wins over another item's Barcode; a barcode shared by several products is never auto-matched.
+  C.buildPok = recs => {
+    const pok = new Map(), late = new Map(), seen = new Map();
+    recs.forEach(r => {
+      const info = C.pokInfo(r), k = C.nz(r[0]);
+      if (k) { seen.set(k, (seen.get(k) || 0) + 1); pok.set(k, info); }
+      if (r[1]) { const b = C.nz(r[1]); (late.get(b) || late.set(b, []).get(b)).push(info); }
+    });
+    seen.forEach((n, k) => { if (n > 1) { const i = pok.get(k); i.noAuto = true; i.flagWhy = 'code ' + k + ' is on ' + n + ' catalog rows'; } });
+    late.forEach((list, k) => {
+      if (pok.has(k)) return;
+      const codes = [...new Set(list.map(i => C.nz(i.code)))];
+      if (codes.length === 1) pok.set(k, list[0]);
+      else pok.set(k, { code: k, sale: '', rest: new Set(), attrs: new Set(), label: '', ambiguous: true, noAuto: true, cands: list.slice(0, 6), flagWhy: 'barcode ' + k + ' is on ' + codes.length + ' products (' + codes.slice(0, 4).join(', ') + (codes.length > 4 ? ' …' : '') + ')' });
+    });
+    return pok;
+  };
+  C.itemLabel = it => it.desc || [it.size, it.color].filter(Boolean).join(' ');
+  // PokPok forces a Size on every item ("-1 -កាហ្វេ", "-5 -ដី") even when the product has none. A number in the PokPok
+  // attributes therefore only has to match when the Vrich description itself contains a number (real sizes such as 38, 39).
+  const isNum = t => /^\d+$/.test(t);
+  // "Same words" (manager list on the upload page, one pair per line: "ស = សរ"): matched as the same word on both sides
+  C.SYN_DEFAULT = 'ស = សរ';
+  C.syn = new Map();
+  C.setSyn = text => { const m = new Map(); String(text == null ? C.SYN_DEFAULT : text).split('\n').forEach(l => { const w = l.split(/[=,]/).map(C.nz).filter(Boolean); if (w.length > 1) w.forEach(x => m.set(x, w[0])); }); C.syn = m; return m; };
+  C.setSyn();
+  const canon = t => C.syn.get(t) || t;
+  C.fits = (info, it) => { const D = new Set([...C.toks(C.itemLabel(it))].map(canon)), dNum = [...D].some(isNum); return [...info.attrs].every(t => D.has(canon(t)) || (!dNum && isNum(t))); };
+  // can a PokPok label be scanned for this order line?   ok | nosale | words | flagged
+  C.bySale = recs => { const m = new Map(); recs.forEach(r => { const info = C.pokInfo(r); if (!info.sale) return; (m.get(info.sale) || m.set(info.sale, []).get(info.sale)).push(info); }); return m; };
+  // Vrich sometimes writes the size into the sale code (shoes: Vrich "7H38" = PokPok "7H ស្បែកជើង" with size 38).
+  // Used only when the order's code is not itself a PokPok sale code: it is split into model + size number, and only
+  // PokPok items of that model whose attributes contain that number can match.
+  // VHM: only a real 2-digit size is split off (jeans waist 26–44 "JA29", shoes up to 46), never PokPok's forced "-1" / "-5"
+  C.sizeSplit = (bySale, code) => {
+    code = C.nz(code); if (!code || bySale.has(code)) return null;
+    for (let k = code.length - 1; k > 0; k--) { const base = code.slice(0, k), num = code.slice(k); if (!/^\d+$/.test(num)) break; if (!/^\d\d$/.test(num) || +num < 26 || +num > 46) continue; const cand = (bySale.get(base) || []).filter(i => i.attrs.has(num)); if (cand.length) return { base, num, cand }; }
+    return null;
+  };
+  // PokPok items that belong to an order line (cand) and the ones whose colour/size words fit it (fit)
+  C.lineCands = (bySale, it) => {
+    const exact = bySale.get(C.nz(it.code)) || [];
+    if (exact.length) return { cand: exact, fit: exact.filter(i => C.fits(i, it)) };
+    const sp = C.sizeSplit(bySale, it.code); if (!sp) return { cand: [], fit: [] };
+    const withSize = Object.assign({}, it, { desc: C.itemLabel(it) + ' ' + sp.num, size: '', color: '' });
+    let fit = sp.cand.filter(i => C.fits(i, withSize));
+    if (!fit.length && sp.cand.length === 1) fit = sp.cand;      // only one item of that model + size: nothing to confuse it with
+    return { cand: sp.cand, fit, split: sp };
+  };
+  C.lineState = (bySale, dupCodes, it) => {
+    const L = C.lineCands(bySale, it), cand = L.cand;
+    if (!cand.length) return { st: 'nosale', cand };
+    const fit = L.fit;
+    if (!fit.length) return { st: 'words', cand };
+    if (fit.every(i => dupCodes && dupCodes.has(C.nz(i.code)))) return { st: 'flagged', cand };
+    return { st: 'ok', cand, fit };
+  };
+  C.LINE_TXT = {
+    ok: 'Scans OK',
+    nosale: 'No PokPok item has this sale code',
+    words: 'Sale code is in PokPok, but no item has these colour/size words',
+    flagged: 'Only PokPok items with a conflicting code fit',
+    price: 'PokPok price is not the Vrich order price'
+  };
+  C.LINE_FIX = {
+    nosale: 'PokPok: create the item (first word of the name = sale code) and print labels — or Vrich: fix the sale code if it is a typo',
+    words: 'Make the colour/size words the same in both systems (Vrich names are the standard) — or PokPok: add the missing colour/size',
+    flagged: 'PokPok: remove the duplicate product code',
+    price: 'Check the order price in Vrich (discount / live price?) — or PokPok person: fix the PokPok price'
+  };
+
+  /* ---------- 💲 price check: the PokPok price of a scanned label must be the price of the Vrich ORDER line (per piece) ----------
+   * Vrich's order "Price" column is the line total, so the upload page stores Price ÷ Quantity as item.price.
+   * An empty or 0 price is "no price" and is not checked. Orders uploaded before 1.2 have no price and are not checked. */
+  C.price = v => { if (v == null || v === '') return null; const t = String(v).trim(); if (!/^[^\d=-]*-?\d[\d,]*(\.\d+)?[^\d]*$/.test(t)) return null; const s = t.replace(/[^0-9.\-]/g, ''); const n = Number(s); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; };
+  C.priceEq = (a, b) => Math.abs(a - b) < 0.005;
+  C.money = p => p == null ? '—' : (Number.isInteger(p) ? p.toLocaleString('en-US') : p.toFixed(2));
+  C.linePrice = it => it ? C.price(it.price) : null;
+  C.unitPrice = (total, qty) => { const p = C.price(total); return p == null ? null : Math.round(p / Math.max(1, qty || 1) * 100) / 100; };
+  C.priceSig = o => C.quick(JSON.stringify(o.items.map(i => i.price == null ? '' : i.price)));
+
+  /* ---------- manager links: PokPok item code -> Vrich stock code (when the words cannot match) ----------
+   * stored as one text field in sv2_meta/links: "P0017955\tG22-7117\tby\tat" per line */
+  C.linksParse = txt => { const m = new Map(); String(txt || '').split('\n').forEach(l => { const [pok, stock, by, at] = l.split('\t'); if (pok && stock) m.set(C.nz(pok), { pok, stock, by: by || '', at: at || '' }); }); return m; };
+  C.linksText = m => [...m.values()].map(x => [x.pok, x.stock, x.by || '', x.at || ''].join('\t')).join('\n');
+  C.linkedStocks = m => new Set([...m.values()].map(x => C.nz(x.stock)));
+  /* ---------- manager "Allow by code": any PokPok colour/size of that sale code counts for its order lines ----------
+   * (e.g. Vrich LC069 "កាបូប" = the last piece, any colour). One text field in meta/loose: "LC069\tby\tat" per line */
+  C.looseParse = txt => { const m = new Map(); String(txt || '').split('\n').forEach(l => { const [code, by, at] = l.split('\t'); if (code) m.set(C.nz(code), { code, by: by || '', at: at || '' }); }); return m; };
+  C.looseText = m => [...m.values()].map(x => [x.code, x.by || '', x.at || ''].join('\t')).join('\n');
+
+  /* ---------- orders ---------- */
+  // daily order index entry, stored as ONE text value per order: Firestore indexes every map field and allows at most
+  // 40,000 index entries per document, so 4,000+ orders × 5 fields would be refused ("invalid-argument")
+  C.idxEnc = e => [e.s || '', String(e.f || '').replace(/[|\n]/g, ' ').slice(0, 40), e.n || 0, e.st || 'a', e.r || 1].join('|');
+  C.idxDec = v => { if (v && typeof v === 'object') return v; const p = String(v || '').split('|'); return { s: p[0], f: p[1] || '', n: +p[2] || 0, st: p[3] || 'a', r: +p[4] || 1 }; };
+  C.idxMap = o => { const m = {}; Object.keys(o || {}).forEach(id => { m[id] = C.idxDec(o[id]); }); return m; };
+  C.orderSig = o => C.quick(JSON.stringify([o.fb || '', o.items.map(i => [i.code, i.stock, i.desc, i.qty])]));
+
+  /* ---------- storage: Firebase (real) or the test double (window.__TEST_STORE) ---------- */
+  C.parseConfig = text => { const cfg = {}; const re = /["']?(\w+)["']?\s*:\s*["']([^"']*)["']/g; let m; while ((m = re.exec(text))) cfg[m[1]] = m[2]; return cfg.apiKey && cfg.projectId ? cfg : null; };
+  C.makeStore = cfg => {
+    if (window.__TEST_STORE) return window.__TEST_STORE;
+    if (!cfg || !cfg.apiKey || /PASTE|YOUR_/i.test(cfg.apiKey) || !window.firebase) return null;
+    firebase.initializeApp(cfg);
+    const fs = firebase.firestore(), au = firebase.auth(), F = firebase.firestore;
+    const ref = (c, id) => fs.collection(c).doc(id);
+    const S = { kind: 'firebase', projectId: cfg.projectId, reads: 0, writes: 0 };
+    S.auth = {
+      onChange: cb => au.onAuthStateChanged(u => cb(u ? { uid: u.uid, email: u.email || '', anon: u.isAnonymous } : null)),
+      anon: () => au.signInAnonymously(),
+      email: (e, p) => au.signInWithEmailAndPassword(e, p),
+      out: () => au.signOut()
+    };
+    S.get = async (c, id) => { const s = await ref(c, id).get(); S.reads++; return s.exists ? s.data() : null; };
+    S.set = async (c, id, d, merge) => { await ref(c, id).set(d, merge ? { merge: true } : {}); S.writes++; };
+    S.update = async (c, id, d) => { await ref(c, id).update(d); S.writes++; };
+    S.del = async (c, id) => { await ref(c, id).delete(); S.writes++; };
+    S.query = async (c, wheres, opt) => { let q = fs.collection(c); (wheres || []).forEach(w => { q = q.where(w[0], w[1], w[2]); }); if (opt && opt.limit) q = q.limit(opt.limit); const s = await q.get(); S.reads += Math.max(1, s.size); return s.docs.map(d => ({ id: d.id, data: d.data() })); };
+    S.batch = async ops => { for (let i = 0; i < ops.length; i += 400) { const b = fs.batch(); ops.slice(i, i + 400).forEach(o => { const r = ref(o.col, o.id); if (o.op === 'del') b.delete(r); else if (o.op === 'update') b.update(r, o.data); else b.set(r, o.data, o.merge ? { merge: true } : {}); }); await b.commit(); S.writes += Math.min(400, ops.length - i); } };
+    S.watch = (c, id, cb) => ref(c, id).onSnapshot(s => { S.reads++; cb(s.exists ? s.data() : null); }, e => cb(undefined, e));
+    // live query: Firestore bills the first result and then only the documents that change
+    S.watchQuery = (c, wheres, cb) => { let q = fs.collection(c); (wheres || []).forEach(w => { q = q.where(w[0], w[1], w[2]); }); return q.onSnapshot(s => { S.reads += Math.max(1, s.docChanges().length); cb(s.docs.map(d => ({ id: d.id, data: d.data() }))); }, e => cb(undefined, e)); };
+    S.blob = u8 => F.Blob.fromUint8Array(u8);
+    S.bytes = b => b.toUint8Array();
+    S.delField = () => F.FieldValue.delete();
+    return S;
+  };
+  return C;
+})();
+window.VHS = VHS;
+</script>
+<script>
+'use strict';
+/* ---------- VHM Firebase project (same block as index.html / upload.html) ---------- */
+const BUILT_IN_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCzA--FJTKl74TI0FRhDNGurnOimZjgja0",
+  authDomain: "vhm-menu.firebaseapp.com",
+  projectId: "vhm-menu",
+  storageBucket: "vhm-menu.firebasestorage.app",
+  messagingSenderId: "728781560326",
+  appId: "1:728781560326:web:4f88ffa992cb6175f40187"
+};
+const V = VHS, COL = V.COL, $ = id => document.getElementById(id), esc = V.esc, nz = V.nz, toks = V.toks, itemLabel = V.itemLabel;
+// Bill Check keeps its own keys (vhm2_bill_*): it never writes Scan Verify's keys on a shared browser
+const LB = { get: (k, d) => V.LS.get('bill_' + k, d), set: (k, v) => V.LS.set('bill_' + k, v) };
+const hhmm = t => (t || '').slice(11, 16);
+const money = V.money, r2 = n => Math.round(n * 100) / 100;
+
+/* ---------- storage (read-only use) ---------- */
+const CFG = V.LS.get('fbconfig', null) || BUILT_IN_FIREBASE_CONFIG;
+let store = null; try { store = V.makeStore(CFG); } catch (e) { console.error('Firebase init failed', e); }
+let online = false;
+let readyResolve; const authReady = new Promise(r => { readyResolve = r; });
+if (store) {
+  store.auth.onChange(u => { online = !!u; $('dot').className = 'dot ' + (u ? 'on' : 'bad'); if (u) readyResolve(true); });
+  store.auth.anon().catch(() => { $('dot').className = 'dot bad'; readyResolve(false); });
+} else readyResolve(false);
+setTimeout(() => readyResolve(false), 8000);
+
+/* ---------- catalog, links, same words (same sources as Scan Verify) ---------- */
+let pok = new Map(), pokBySale = new Map(), PALT = new Map();
+const CAT = { ver: '', count: 0, at: '', err: '', busy: null };
+let LINKS = V.linksParse(LB.get('links', '')), LOOSE = V.looseParse(LB.get('loose', ''));
+let PRICE_ON = LB.get('price', 'on') !== 'off';
+V.setSyn(LB.get('syn', null));
+function buildAlt(recs) {
+  const m = new Map(), add = (k, r) => { if (!k) return; const a = m.get(k) || m.set(k, []).get(k); if (!a.some(x => nz(x[0]) === nz(r[0]))) a.push(r); };
+  recs.forEach(r => { add(nz(r[0]), r); if (r[1]) add(nz(r[1]), r); });
+  const out = new Map(); m.forEach((a, k) => { if (a.length > 1) out.set(k, a.map(V.pokInfo)); }); return out;
+}
+function catAdopt(obj) { PALT = buildAlt(obj.records); pok = V.buildPok(obj.records); pokBySale = V.bySale(obj.records); Object.assign(CAT, { ver: obj.ver, count: obj.count, at: obj.at || '', err: '' }); catChip(); }
+let pokReadyResolve; const pokReady = new Promise(r => { pokReadyResolve = r; });
+function catChip(msg) {
+  const el = $('catchip'); let cls = '', t;
+  if (msg) { cls = 'warn'; t = '📦 ' + msg; }
+  else if (!CAT.ver) { cls = 'bad'; t = '📦 No catalog' + (CAT.err ? ' — ' + CAT.err : ''); }
+  else { t = '📦 Catalog ' + CAT.count.toLocaleString('en-US') + ' items' + (CAT.at ? ' · ' + V.when(CAT.at) : ''); if (CAT.err) { cls = 'warn'; t += ' · ⚠ ' + CAT.err; } }
+  el.className = 'chip ' + cls; el.textContent = t;
+}
+async function catInit() {
+  const c = await V.idb.get('bill_cat_pok');
+  if (c && !V.checkCatalog(c)) { catAdopt(c); pokReadyResolve(); } else setTimeout(pokReadyResolve, 15000);
+  const ok = await authReady;
+  if (!ok || !store) { if (!c) { CAT.err = 'not online'; catChip(); } pokReadyResolve(); return; }
+  store.watch(COL.cat, 'meta', async (m, err) => {
+    if (err) { CAT.err = err.code || err.message; catChip(); pokReadyResolve(); return; }
+    const info = m && m.pok;
+    if (!info || info.ver === CAT.ver) { catChip(); pokReadyResolve(); return; }
+    if (CAT.busy) return;
+    CAT.busy = (async () => {
+      catChip('Downloading the catalog…');
+      try { const obj = await V.downloadCatalog(store, 'pok', info); catAdopt(obj); await V.idb.set('bill_cat_pok', obj); }
+      catch (e) { CAT.err = e.message; catChip(); }
+      finally { CAT.busy = null; pokReadyResolve(); }
+    })();
+  });
+  store.watch(COL.meta, 'settings', s => { if (s === undefined) return; s = s || {}; LB.set('syn', s.syn == null ? null : s.syn); V.setSyn(s.syn); PRICE_ON = s.price !== 'off'; LB.set('price', PRICE_ON ? 'on' : 'off'); $('stafflist').innerHTML = (s.staff || []).map(n => `<option value="${esc(n)}">`).join(''); });
+  store.watch(COL.meta, 'links', d => { if (d === undefined) return; LINKS = V.linksParse(d && d.txt); LB.set('links', (d && d.txt) || ''); });
+  store.watch(COL.meta, 'loose', d => { if (d === undefined) return; LOOSE = V.looseParse(d && d.txt); LB.set('loose', (d && d.txt) || ''); });
+}
+
+/* ---------- orders + Scan Verify log (read once per bill, re-read once when the bill is complete) ---------- */
+const looksLikeOrder = c => /^\d{4,10}$/.test(c);
+async function getOrder(id) {
+  if (!store || !online) return { off: true };
+  try { const d = await store.get(COL.orders, id); return d && d.items ? d : null; } catch (e) { return { off: true, err: e.code || e.message }; }
+}
+// Scan Verify state of an order: complete | short | open | none | unknown, and the pieces it counted per order line
+async function svState(o, oid) {
+  if (!store || !online) return { state: 'unknown' };
+  let L; try { L = (await store.query(COL.log, [['order', '==', oid]])).map(x => x.data); } catch (e) { return { state: 'unknown', err: e.code || e.message }; }
+  const fin = L.filter(x => x.result === 'complete' || x.result === 'short').sort((a, b) => (a.end || '').localeCompare(b.end || ''));
+  const last = fin[fin.length - 1];
+  if (!last) return { state: L.length ? 'open' : 'none' };
+  const packed = o.items.map(it => it.qty);
+  if (last.result === 'short') {          // rebuild what was counted from the scans (ok / loose / quirk / supervisor), capped at the order qty
+    const tmp = { o, billed: o.items.map(() => 0), cap: i => o.items[i].qty };
+    L.filter(x => x.result !== 'after-complete').forEach(x => (x.scans || []).forEach(s => {
+      const [, code, r] = String(s).split('|'); if (!['ok', 'loose', 'quirk', 'ovr'].includes(r)) return;
+      const m = matchCode(tmp, nz(code)); if (m.idx >= 0) tmp.billed[m.idx]++;
+    }));
+    tmp.billed.forEach((n, i) => { packed[i] = Math.min(n, o.items[i].qty); });
+  }
+  return { state: last.result, staff: last.staff || '', at: last.end || last.start || '', packed };
+}
+
+/* ---------- matching: the same rules as Scan Verify's lineRel / pokMatch, counted against the BILL ---------- */
+const looseLine = it => LOOSE.has(nz(it.code)) && !V.lineCands(pokBySale, it).fit.length;
+function lineRel(it, info) {
+  if (nz(it.code) === info.sale) { const f = V.fits(info, it); return f || !looseLine(it) ? { rel: true, fit: f } : { rel: true, fit: true, loose: true }; }
+  const L = V.lineCands(pokBySale, it);
+  if (!L.split || L.split.base !== info.sale) { const sp = /^\d+$/.test(nz(it.code).slice(info.sale.length)) && nz(it.code).startsWith(info.sale) && !pokBySale.has(nz(it.code)); return { rel: !!sp, fit: false }; }
+  return { rel: true, fit: L.fit.some(c => nz(c.code) === nz(info.code)) };
+}
+// B = { o, billed[], cap(i) }  →  { idx, state: ok | already | notinorder | wrongvariant | ambig | unknown | flagged, info }
+function matchInfo(B, info) {
+  const o = B.o, open = i => B.billed[i] < B.cap(i);
+  const lk = info && !info.ambiguous ? LINKS.get(nz(info.code)) : null;
+  if (lk) {
+    const li = o.items.findIndex((it, i) => open(i) && nz(it.stock) === nz(lk.stock)); if (li >= 0) return { idx: li, state: 'ok', link: true };
+    if (o.items.some(it => nz(it.stock) === nz(lk.stock))) return { idx: -1, state: 'already' };
+  }
+  if (info.noAuto) return { idx: -1, state: 'flagged' };
+  const rel = o.items.map((it, i) => ({ i, r: lineRel(it, info) })).filter(x => x.r.rel);
+  if (!rel.length) return { idx: -1, state: 'notinorder' };
+  const fits = rel.filter(x => x.r.fit).map(x => x.i);
+  if (!fits.length) return { idx: -1, state: 'wrongvariant', rel: rel.map(x => x.i) };
+  const op = fits.filter(open);
+  if (!op.length) return { idx: -1, state: 'already', line: fits[0] };
+  const want = new Set([...info.attrs, ...info.rest]);
+  const strong = op.filter(i => { const D = toks(o.items[i].desc); return D.size === want.size && [...D].every(t => want.has(t)); });
+  const pick = strong.length ? strong : op;
+  if (new Set(pick.map(i => nz(o.items[i].desc))).size > 1) return { idx: pick[0], state: 'ambig' };
+  return { idx: pick[0], state: 'ok' };
+}
+function matchCode(B, code) {
+  const alts = PALT.get(code);
+  if (alts) {                                     // one label number on several PokPok items: use the one that fits this order
+    const f = alts.map(c => ({ c, m: matchInfo(B, c) })).filter(x => x.m.idx >= 0);
+    if (f.length === 1) return Object.assign({}, f[0].m, { info: f[0].c, picked: true });
+    if (f.length > 1) return { idx: -1, state: 'flagged', info: f[0].c, why: 'label ' + code + ' is on ' + alts.length + ' PokPok items' };
+  }
+  const info = pok.get(code);
+  if (!info) {                                    // a Vrich stock code typed in
+    const i = B.o.items.findIndex((it, k) => it.stock && nz(it.stock) === code && B.billed[k] < B.cap(k));
+    return i >= 0 ? { idx: i, state: 'ok', info: null } : { idx: -1, state: 'unknown', info: null };
+  }
+  return Object.assign(matchInfo(B, info), { info });
+}
+
+/* ---------- the bill being made, and this shift's bills ---------- */
+let cur = null;               // { id, o, sv, billed[], extras[], scans[], flags{}, start, staff, done }
+/* ---------- ✅ Submit shift (0.2) — the same design as VH SHOP Scan 1.7 ----------
+ * The bills of a shift stay on this device. Submit = Yes/No, then a 10-second bar with ✕ Cancel, then ONE gzipped document
+ * sv2_log/shift_bill_<id> (kind 'shift', app 'bill', fields d/from/to, NO order/result/start/end: Scan Verify, the pick list and
+ * the owner page never take it for an order). sv2_log because the phones may already write there: no new Firebase rule.
+ * 18:30 reminder banner; at 19:00 the shift is closed (once the bill on screen is finished) and kept here; a closed shift
+ * is sent with 🔒 Submit closed shift, marked late. A send that fails stays here and is tried again. */
+const SHIFT_END = '19:00', REMIND_MIN = 30, SEND_SEC = window.__TEST_SEND_SEC || 10;
+const DEVICE = LB.get('device', null) || (() => { const d = Math.random().toString(36).slice(2, 7); LB.set('device', d); return d; })();
+const newShift = () => ({ id: DEVICE + '_' + V.localNow().replace(/[^0-9]/g, '').slice(0, 14), start: V.localNow(), bills: [] });
+let SHIFT = LB.get('shift', null) || newShift(); if (!SHIFT.id) SHIFT.id = DEVICE + '_' + String(SHIFT.start || V.localNow()).replace(/[^0-9]/g, '').slice(0, 14);
+let CLOSED = LB.get('closed', []);       // closed at 19:00, not submitted yet
+let OUT = LB.get('out', []);             // submitted, waiting to reach Firebase
+let SENT = LB.get('sent', []);           // reached Firebase: {id, d, to, ords, n, late, up} (kept 3 days, for "already billed")
+let ONLINE = {};                         // order -> {at, staff} from bill shifts submitted on any device (read once at start)
+let sending = null, pushing = false, shiftErr = '';
+const saveShift = () => { LB.set('shift', SHIFT); LB.set('closed', CLOSED); LB.set('out', OUT); LB.set('sent', SENT); };
+SENT = SENT.filter(x => (x.d || '') >= V.dayShift(V.today(), -3)); saveShift();
+const capOf = B => i => (B.sv && B.sv.packed ? B.sv.packed[i] : B.o.items[i].qty);
+const liveExtras = B => B.extras.filter(x => !x.del);
+const missing = B => B.o.items.map((it, i) => ({ it, n: B.cap(i) - B.billed[i] })).filter(x => x.n > 0);
+const isDone = B => !missing(B).length && !liveExtras(B).length;
+const lineTxt = it => `<b>${esc(it.code)}</b> ${esc(itemLabel(it))}`;
+const missTxt = B => missing(B).map(x => lineTxt(x.it) + (x.n > 1 ? ' ×' + x.n : '')).join(' | ');
+function pokTotal(B) {         // what the PokPok bill should show: PokPok price of every piece on it
+  let t = 0, noP = 0;
+  B.lines.forEach(l => { if (l.del) return; if (l.price == null) noP++; else t += l.price; });
+  return { t: r2(t), noP };
+}
+function vrichTotal(B) { let t = 0; B.o.items.forEach((it, i) => { const p = V.linePrice(it); if (p != null) t += p * B.cap(i); }); return r2(t); }
+const staffName = () => $('staff').value.trim();
+
+let ACTS = [];
+function setAct(btns) { ACTS = btns || []; const a = $('act'); a.className = ACTS.length ? 'on' : ''; a.innerHTML = ACTS.map((b, k) => `<button data-k="${k}" class="${b.pri ? 'pri' : ''}">${b.t}</button>`).join(''); a.querySelectorAll('button').forEach(b => b.onclick = () => { const f = ACTS[+b.dataset.k].f; setAct([]); f(); }); }
+let LAST = {};
+function setStatus(cls, big, small, extra) {
+  const s = $('status'); s.className = cls; s.innerHTML = esc(big) + (small ? '<small>' + small + '</small>' : '');
+  LAST = Object.assign({ cls, big, small: s.querySelector('small') ? s.querySelector('small').innerText : '', order: cur ? cur.id : '' }, extra || {});
+  emit();
+}
+// the Android app (VHM Bill Check) shows this as its popup; in a browser nothing happens
+function emit() {
+  const B = cur, st = Object.assign({}, LAST, B ? { order: B.id, fb: B.o.fb || B.o.user || '', got: B.billed.reduce((a, n) => a + n, 0), total: B.o.items.reduce((a, it, i) => a + B.cap(i), 0), extras: liveExtras(B).length, pokTotal: pokTotal(B).t, done: isDone(B) } : {});
+  st.acts = ACTS.map(a => a.id || a.t.replace(/<[^>]+>/g, ''));
+  st.banner = BANNER; st.shift = { n: SHIFT.bills.length, closed: CLOSED.length, waiting: OUT.length };
+  try { if (window.VHBillApp && window.VHBillApp.state) window.VHBillApp.state(JSON.stringify(st)); } catch (e) {}
+}
+
+function render() {
+  const c = $('billcard');
+  if (!cur) { c.style.display = 'none'; renderShift(); return; }
+  const B = cur, o = B.o, sv = B.sv || {};
+  const svTxt = { complete: '<span class="flag g">Scan Verify: complete ✓</span>', short: '<span class="flag w">Scan Verify: shipped short</span>', open: '<span class="flag">Scan Verify: not finished</span>', none: '<span class="flag">Scan Verify: not scanned</span>', unknown: '<span class="flag w">Scan Verify: can\'t check (offline)</span>' }[sv.state] || '';
+  let h = `<h2>Bill · វិក្កយបត្រ</h2><div style="font-size:20px;font-weight:700">#${esc(B.id)} <span class="mut" style="font-size:15px;font-weight:400">${esc(o.fb || o.user || '')}</span></div><div>${svTxt}${sv.staff ? ' <span class="mut">' + esc(sv.staff) + ' ' + esc(hhmm(sv.at)) + '</span>' : ''}</div>`;
+  h += `<table><tr><th>Item</th><th class="n">Order</th><th class="n">Packed</th><th class="n">Bill</th><th class="n">Vrich $</th><th></th></tr>`;
+  o.items.forEach((it, i) => {
+    const cap = B.cap(i), n = B.billed[i], cls = n > cap ? 'over' : n === cap && cap > 0 ? 'full' : '';
+    h += `<tr class="${cls}"><td>${lineTxt(it)}</td><td class="n">${it.qty}</td><td class="n">${cap}</td><td class="n"><b>${n}</b></td><td class="n">${money(V.linePrice(it))}</td><td>${n ? `<button class="sm" data-minus="${i}">−1</button>` : ''}</td></tr>`;
+  });
+  liveExtras(B).forEach(x => { h += `<tr class="extra"><td colspan="4">✗ ${esc(x.label || x.code)} <span class="mut">(${esc(x.code)})</span> · ${esc(x.why)}</td><td class="n">${money(x.price)}</td><td><button class="sm" data-del="${B.extras.indexOf(x)}">Deleted in PokPok</button></td></tr>`; });
+  h += '</table>';
+  const pt = pokTotal(B), vt = vrichTotal(B);
+  const ex = liveExtras(B), done = !missing(B).length;
+  h += `<div class="tot">${done ? 'PokPok bill should show' : 'So far'} 💲 ${money(pt.t)}${ex.length ? ' <span class="mut" style="font-size:14px;font-weight:400">after deleting ' + ex.length + ' extra</span>' : ''}</div>`;
+  h += `<div class="mut">Vrich goods for what was packed: ${money(vt)}${pt.noP ? ` · ${pt.noP} piece(s) with NO PokPok price ($0)` : ''}${done && !pt.noP && !V.priceEq(pt.t, vt) ? ' · ⚠ not the same as Vrich' : ''}</div>`;
+  const fl = Object.keys(B.flags); if (fl.length) h += '<div style="margin-top:6px">' + fl.map(f => `<span class="flag${/price/.test(f) && f !== 'noprice' ? ' w' : ''}">${esc(FLAG_TXT[f] || f)}</span>`).join('') + '</div>';
+  c.innerHTML = h; c.style.display = 'block';
+  c.querySelectorAll('[data-del]').forEach(b => b.onclick = () => delExtra(+b.dataset.del));
+  c.querySelectorAll('[data-minus]').forEach(b => b.onclick = () => minusOne(+b.dataset.minus));
+  renderShift();
+}
+const FLAG_TXT = { noprice: '$0 in PokPok', price: 'PokPok price ≠ Vrich', extra: 'extra / wrong item scanned', more: 'more than packed', sv: 'not complete in Scan Verify', again: 'billed again', unfinished: 'left unfinished', check: 'checked by eye' };
+function renderShift() {
+  const L = SHIFT.bills;
+  let h = `<h2>This shift · វេននេះ: ${L.length} bill(s)</h2>`;
+  if (!L.length) h += '<div class="mut">No bills yet.</div>';
+  else h += '<table><tr><th>Time</th><th>Order</th><th class="n">Pcs</th><th class="n">$</th><th>Notes</th></tr>' + L.slice().reverse().map(b => `<tr class="${b.unfinished ? 'over' : ''}"><td class="nw">${esc(hhmm(b.end))}</td><td class="nw">#${esc(b.order)}<br><span class="mut">${esc(b.staff || '')}</span></td><td class="n">${b.pcs}</td><td class="n">${money(b.total)}</td><td>${(b.flags || []).map(f => `<span class="flag">${esc(FLAG_TXT[f] || f)}</span>`).join('') || '<span class="flag g">OK</span>'}</td></tr>`).join('') + '</table>';
+  if (L.length && !sending) h += '<div style="margin-top:12px"><button class="pri" id="shsubmit" style="width:100%;min-height:56px;font-size:18px">✅ Submit shift · បញ្ចប់វេន</button></div>';
+  CLOSED.forEach((S, i) => { h += `<div style="margin-top:10px;padding:10px;border-radius:12px;background:#fee2e2;color:#991b1b">🔒 Closed shift ${esc(V.when(S.start).slice(5))} → ${esc(hhmm(S.closedEnd))} · ${S.bills.length} bill(s) — not submitted<br><button class="pri shlate" data-i="${i}" style="margin-top:8px;width:100%">🔒 Submit closed shift (late)</button></div>`; });
+  if (OUT.length) h += `<div class="mut" style="margin-top:8px">⏳ ${OUT.length} shift(s) waiting to be sent${shiftErr ? ' · ⚠ ' + esc(shiftErr) : ''} — they are kept here and tried again.</div>`;
+  const last = SENT[0]; if (last) h += `<div class="mut" style="margin-top:8px">✓ Last shift sent ${esc(V.when(last.up))} · ${last.n} bill(s)${last.late ? ' · late' : ''}</div>`;
+  h += `<div class="mut" style="margin-top:6px">Shift ends at ${SHIFT_END}. Bills stay on this device until you submit.</div>`;
+  $('shiftcard').innerHTML = h;
+  const b = $('shsubmit'); if (b) b.onclick = submitShift;
+  $('shiftcard').querySelectorAll('.shlate').forEach(x => x.onclick = () => submitClosed(+x.dataset.i));
+  shBanner();
+}
+// a shift started before 19:00 ends at 19:00 that day; started after 19:00 → 19:00 the next day
+function shDeadline(S) { const d = S.start.slice(0, 10), t = S.start.slice(11, 16); return (t >= SHIFT_END ? V.dayShift(d, 1) : d) + 'T' + SHIFT_END + ':00.000'; }
+const minusMin = (iso, m) => new Date(Date.parse(iso + 'Z') - m * 60000).toISOString().replace('Z', '');
+let BANNER = '';
+function shBanner() {
+  const b = $('shbanner'), now = V.localNow();
+  if (CLOSED.length) { b.className = 'banner lock'; BANNER = '🔒 ' + CLOSED.length + ' closed shift(s) not submitted — tap to send'; b.innerHTML = BANNER + '<br>វេនបិទហើយ មិនទាន់ដាក់ជូន'; }
+  else if ((SHIFT.bills.length || cur) && now >= minusMin(shDeadline(SHIFT), REMIND_MIN)) { b.className = 'banner warn'; BANNER = '⏰ Shift ends at ' + SHIFT_END + ' — finish and ✅ Submit shift'; b.innerHTML = BANNER + '<br>វេនបញ្ចប់ម៉ោង ៧ យប់ — សូមបញ្ចប់ ហើយចុច Submit'; }
+  else { b.className = 'banner'; b.innerHTML = ''; BANNER = ''; }
+}
+$('shbanner').onclick = () => $('shiftcard').scrollIntoView({ behavior: 'smooth' });
+function shTick() {
+  const now = V.localNow(), end = shDeadline(SHIFT);
+  if (now >= end) {
+    if (cur && !isDone(cur)) { shBanner(); return; }          // let staff finish the bill on the screen first
+    if (cur) closeBill(cur, false);
+    if (SHIFT.bills.length) { SHIFT.closedEnd = end; CLOSED.push(SHIFT); }
+    SHIFT = newShift(); saveShift(); render(); setStatus('', 'Ready · scan the next ORDER label', SHIFT_END + ' — the last shift was closed. Submit it (late).');
+    return;
+  }
+  shBanner(); emit();
+}
+function askYes(title, sub) {
+  return new Promise(res => {
+    const w = document.createElement('div'); w.className = 'pwm';
+    w.innerHTML = `<div class="b"><h3>${esc(title)}</h3><div class="mut">${sub}</div><div class="yn"><button class="pri pwy">Yes · បាទ/ចាស</button><button class="pwn">No · ទេ</button></div></div>`;
+    document.body.appendChild(w);
+    const done = v => { w.remove(); res(v); };
+    w.querySelector('.pwy').onclick = () => done(true); w.querySelector('.pwn').onclick = () => done(false);
+    w.onclick = e => { if (e.target === w) done(false); };
+  });
+}
+// after Yes: a 10-second bar; ✕ Cancel, or leaving the page, stops it and nothing is sent
+function countdown(label) {
+  return new Promise(res => {
+    if (sending) { res(false); return; }
+    const w = document.createElement('div'); w.className = 'sendbar';
+    w.innerHTML = `<div class="r"><b>⏳ ${esc(label)} in <span class="sec">${SEND_SEC}</span> s…<br><span style="font-weight:400">កំពុងផ្ញើ · tap Cancel to stop</span></b><button class="cx">✕ Cancel · បោះបង់</button></div><div class="bar"><i></i></div>`;
+    document.body.appendChild(w);
+    const t0 = performance.now(), bar = w.querySelector('.bar i'), sec = w.querySelector('.sec');
+    const stop = ok => { clearInterval(iv); document.removeEventListener('visibilitychange', vis); w.remove(); sending = null; renderShift(); res(ok); };
+    const vis = () => { if (document.visibilityState === 'hidden') stop(false); };
+    const iv = setInterval(() => { const left = SEND_SEC * 1000 - (performance.now() - t0); if (left <= 0) { stop(true); return; } bar.style.width = (left / (SEND_SEC * 10)) + '%'; sec.textContent = Math.ceil(left / 1000); }, 100);
+    w.querySelector('.cx').onclick = () => stop(false);
+    document.addEventListener('visibilitychange', vis);
+    sending = { stop }; renderShift();
+  });
+}
+function shSummary(S) { const pcs = S.bills.reduce((a, b) => a + b.pcs, 0), bad = S.bills.filter(b => (b.flags || []).length).length; return { n: S.bills.length, pcs, bad, staff: [...new Set(S.bills.map(b => b.staff).filter(Boolean))].join(', ') }; }
+async function submitShift() {
+  if (sending) return;
+  if (cur && !isDone(cur)) { setStatus('bad', '✗ Finish bill #' + cur.id + ' first', 'Still to bill: ' + (missTxt(cur) || '—') + (liveExtras(cur).length ? '<br>Still to delete: ' + liveExtras(cur).map(x => esc(x.label || x.code)).join(', ') : '') + '<br>Then Submit shift.'); return; }
+  if (cur) { closeBill(cur, false); render(); }
+  if (!SHIFT.bills.length) return;
+  const R = shSummary(SHIFT);
+  if (!(await askYes('Submit this shift? · បញ្ចប់វេន?', `${R.n} bill(s) · ${R.pcs} piece(s) · ${R.bad} with problems<br>The list goes to the manager and this device starts a new shift.`))) return;
+  if (!(await countdown('Submitting the shift'))) return;
+  if (cur && !isDone(cur)) { setStatus('bad', '✗ Finish bill #' + cur.id + ' first', ''); return; }
+  if (cur) closeBill(cur, false);
+  if (!SHIFT.bills.length) return;
+  const S = SHIFT; S.to = V.localNow(); S.by = staffName(); OUT.push(S);
+  SHIFT = newShift(); saveShift(); render(); setStatus('', 'Shift submitted · new shift started', 'Ready · scan the next ORDER label');
+  await pushShifts();
+}
+async function submitClosed(i) {
+  const S = CLOSED[i]; if (!S || sending) return;
+  const R = shSummary(S);
+  if (!(await askYes('Submit the closed shift? · ដាក់ជូនវេនបិទ?', `${esc(V.when(S.start).slice(5))} → ${esc(hhmm(S.closedEnd))} · ${R.n} bill(s) · ${R.bad} with problems<br>It goes to the manager marked <b>late</b> (after ${SHIFT_END}).`))) return;
+  if (!(await countdown('Sending the closed shift'))) return;
+  const j = CLOSED.findIndex(x => x.id === S.id); if (j < 0) return;
+  CLOSED.splice(j, 1); S.to = S.closedEnd; S.late = { at: V.localNow(), by: staffName() }; OUT.push(S); saveShift(); renderShift();
+  await pushShifts();
+}
+function shiftDoc(S) {
+  const flags = {}; S.bills.forEach(b => (b.flags || []).forEach(f => { flags[f] = (flags[f] || 0) + 1; }));
+  const R = shSummary(S);
+  return { kind: 'shift', app: 'bill', v: 1, d: S.start.slice(0, 10), from: S.start, to: S.to || V.localNow(), device: DEVICE, staff: R.staff, by: S.by || '',
+    n: R.n, pcs: R.pcs, val: r2(S.bills.reduce((a, b) => a + (b.total || 0), 0)), bad: R.bad, unf: S.bills.filter(b => b.unfinished).length, flags,
+    ords: S.bills.filter(b => !b.unfinished).map(b => b.order).join(' '), late: S.late ? 1 : 0, lateAt: S.late ? S.late.at : '', lateBy: S.late ? S.late.by : '', sentAt: V.localNow(),
+    z: store.blob(V.pack(S.bills)) };
+}
+async function pushShifts() {
+  if (!store || !online || pushing || !OUT.length) { renderShift(); return; }
+  pushing = true;
+  try {
+    while (OUT.length) {
+      const S = OUT[0], doc = shiftDoc(S);
+      await store.set(COL.log, 'shift_bill_' + S.id, doc);
+      SENT.unshift({ id: S.id, d: doc.d, to: doc.to, ords: doc.ords, staff: doc.staff, n: doc.n, late: doc.late, up: V.localNow() }); SENT = SENT.slice(0, 30);
+      OUT.shift(); saveShift();
+    }
+    shiftErr = '';
+  } catch (e) { shiftErr = /permission/i.test(e.code || e.message || '') ? 'Firebase refused it — tell the manager' : (e.code || e.message || String(e)); }
+  finally { pushing = false; renderShift(); emit(); }
+}
+// "already billed": this device (open, closed, waiting, sent shifts) + bill shifts any device submitted in the last 3 days
+function billedBefore(oid) {
+  const mine = [...SHIFT.bills, ...CLOSED.flatMap(S => S.bills), ...OUT.flatMap(S => S.bills)].filter(b => b.order === oid && !b.unfinished);
+  if (mine.length) { const p = mine[mine.length - 1]; return { at: p.end, staff: p.staff, pcs: p.pcs, total: p.total }; }
+  const s = SENT.find(x => (' ' + x.ords + ' ').includes(' ' + oid + ' ')); if (s) return { at: s.to, staff: s.staff };
+  return ONLINE[oid] || null;
+}
+async function loadOnlineBilled() {
+  if (!store || !online) return;
+  try {
+    const cut = V.dayShift(V.today(), -3), L = await store.query(COL.log, [['kind', '==', 'shift']]);
+    L.map(x => x.data).filter(x => x.app === 'bill' && (x.d || '') >= cut).forEach(x => String(x.ords || '').split(' ').filter(Boolean).forEach(o => { if (!ONLINE[o] || ONLINE[o].at < x.to) ONLINE[o] = { at: x.to, staff: x.staff || '' }; }));
+  } catch (e) { console.warn('bill shifts', e); }
+}
+
+function closeBill(B, unfinished) {
+  const pt = pokTotal(B), flags = Object.keys(B.flags);
+  if (unfinished && !flags.includes('unfinished')) flags.push('unfinished');
+  SHIFT.bills.push({ order: B.id, fb: B.o.fb || B.o.user || '', staff: B.staff, start: B.start, end: V.localNow(), pcs: B.lines.filter(l => !l.del).length, total: pt.t, vrich: vrichTotal(B), sv: (B.sv || {}).state || '', flags, unfinished: !!unfinished,
+    lines: B.lines.filter(l => !l.del).map(l => [l.code, l.label, l.price]), extras: B.extras.map(x => [x.code, x.why, x.del ? 1 : 0]), missing: missing(B).map(x => [x.it.code + ' ' + itemLabel(x.it), x.n]) });
+  saveShift(); if (cur === B) cur = null;
+}
+
+/* ---------- scans: one at a time, in order ---------- */
+let Q = Promise.resolve(), pendingNext = null;
+window.billScan = raw => { Q = Q.then(() => handle(nz(raw))).catch(e => { console.error(e); setStatus('bad', 'Error · try again', esc(e.message)); }); return Q; };
+async function handle(code) {
+  if (!code) return;
+  setAct([]);
+  await pokReady; if (CAT.busy) await CAT.busy;
+  const isItem = pok.has(code) || PALT.has(code);
+  if (!isItem && looksLikeOrder(code)) return onLabel(code);
+  if (!cur) { setStatus('bad', '✗ Scan the ORDER label first · ស្កេនលេខ Order ជាមុន', 'Tap PokPok\'s Note, then scan the order label. Then scan the items.'); return; }
+  return onItem(code);
+}
+
+async function onLabel(oid) {
+  if (cur && cur.id === oid) { setStatus('info', 'Bill #' + oid + ' is open', 'Scan the items.' + (missing(cur).length ? '<br>Still to bill: ' + missTxt(cur) : '')); render(); return; }
+  if (cur && !isDone(cur)) {
+    const B = cur; pendingNext = oid;
+    let why = missing(B).length ? 'Still missing: ' + missTxt(B) : '';
+    if (liveExtras(B).length) why += (why ? '<br>' : '') + 'Still on the bill, should not be: ' + liveExtras(B).map(x => '<b>' + esc(x.label || x.code) + '</b>').join(', ') + ' — delete in PokPok';
+    setStatus('bad', '✗ Bill #' + B.id + ' is NOT finished · មិនទាន់រួច', why);
+    setAct([{ t: '↩ Back to #' + esc(B.id), id: 'back', pri: true, f: () => { pendingNext = null; setStatus('info', 'Back to bill #' + B.id, 'Still to bill: ' + (missTxt(B) || '—')); render(); } },
+            { t: 'Start #' + esc(oid) + ' anyway', id: 'next', f: () => { B.flags.unfinished = 1; closeBill(B, true); const n = pendingNext; pendingNext = null; startBill(n); } }]);
+    return;
+  }
+  if (cur) closeBill(cur, false);
+  return startBill(oid);
+}
+
+async function startBill(oid, again) {
+  setStatus('info', 'Checking order #' + oid + '…', '');
+  const o = await getOrder(oid);
+  if (!o) { cur = null; render(); setStatus('bad', '✗ Not a Vrich order · រកមិនឃើញ Order', `#${esc(oid)} is not in the uploaded Vrich orders. Check the number, or ask the manager to upload today\'s orders.`); return; }
+  if (o.off) { cur = null; render(); setStatus('warn', '⚠ Offline · can\'t check #' + oid, 'The bill can\'t be checked now. Make it carefully.' + (o.err ? '<br>' + esc(o.err) : '')); return; }
+  if (o.st === 'c') { cur = null; render(); setStatus('stop', '⛔ ORDER CANCELLED · Order ត្រូវបានលុប', `#${esc(oid)} was cancelled in Vrich — <b>do not bill or send it</b>. Ask the manager.`); return; }
+  const p = billedBefore(oid);
+  if (p && !again) {
+    setStatus('bad', '✗ ALREADY BILLED · គិតលុយរួចហើយ', `#${esc(oid)} was billed ${esc(V.when(p.at).slice(5))}${p.staff ? ' by ' + esc(p.staff) : ''}${p.pcs != null ? ' (' + p.pcs + ' pcs, ' + money(p.total) + ')' : ''}. <b>Don't bill it again.</b>`);
+    setAct([{ t: 'Cancel', id: 'cancel', pri: true, f: () => setStatus('', 'Ready · scan the next ORDER label', '') }, { t: 'Bill it again (reason)', id: 'again', f: () => startBill(oid, true) }]);
+    return;
+  }
+  const B = { id: oid, o, sv: null, billed: o.items.map(() => 0), lines: [], extras: [], flags: {}, start: V.localNow(), staff: staffName() };
+  B.cap = capOf(B); if (again) B.flags.again = 1;
+  B.sv = await svState(o, oid);
+  cur = B; render();
+  const n = o.items.reduce((a, it, i) => a + B.cap(i), 0);
+  const head = `Bill #${oid} · ${o.fb || o.user || ''}`;
+  if (B.sv.state === 'short') { setStatus('warn', '⚠ ' + head, `Scan Verify shipped it SHORT. Bill only what was packed: <b>${n} item(s)</b>.<br>Not packed: ` + o.items.map((it, i) => ({ it, k: it.qty - B.cap(i) })).filter(x => x.k > 0).map(x => lineTxt(x.it) + (x.k > 1 ? ' ×' + x.k : '')).join(' | ')); return; }
+  if (B.sv.state === 'none' || B.sv.state === 'open') { setStatus('warn', '⚠ ' + head, `Scan Verify has ${B.sv.state === 'none' ? 'NOT scanned' : 'NOT finished'} this order yet.<br>Bill ${n} item(s) — it is checked again when the bill is complete.`); return; }
+  setStatus('info', head, `${n} item(s) to bill · scan each item` + (B.sv.state === 'unknown' ? '<br>☁ Can\'t check Scan Verify (offline)' : ''));
+}
+
+async function onItem(code) {
+  const B = cur, m = matchCode(B, code), info = m.info;
+  B.scans = B.scans || []; B.scans.push(V.localNow().slice(11, 19) + '|' + code + '|' + m.state);
+  const label = info ? info.label : code, price = info ? info.price : null;
+  const name = `<b>${esc(label)}</b> <span style="opacity:.8">(${esc(code)})</span>`;
+  if (m.state === 'unknown') { setStatus('warn', '⚠ Label not in the PokPok list', `${name}<br>PokPok doesn't know this label, so it isn't on the bill. Check the item.`); return; }
+  if (m.idx >= 0) {
+    const it = B.o.items[m.idx];
+    B.billed[m.idx]++; B.lines.push({ code, label, price, line: m.idx });
+    const want = V.linePrice(it);
+    if (price == null) { B.flags.noprice = 1; render(); setStatus('bad', '✗ $0 · NO PRICE IN POKPOK · គ្មានតម្លៃ', `${name} has no price in PokPok, so it sells at $0.<br>Type the price <b>${money(want)}</b> on the bill.` + doneNote(B)); return; }
+    if (PRICE_ON && want != null && !V.priceEq(price, want)) { B.flags.price = 1; render(); setStatus('warn', '⚠ PRICE · តម្លៃមិនត្រូវ', `${name}<br>PokPok <b>${money(price)}</b> · Vrich order <b>${money(want)}</b>. Type ${money(want)} on the bill, or ask the manager.` + doneNote(B)); return; }
+    if (m.state === 'ambig') { B.flags.check = 1; render(); setStatus('warn', '⚠ Check size/colour · ពិនិត្យដោយភ្នែក', `${name} fits more than one line of this order — check it by eye.` + doneNote(B)); return; }
+    render();
+    if (isDone(B)) return billComplete(B);
+    const got = B.billed.reduce((a, n) => a + n, 0), tot = B.o.items.reduce((a, x, i) => a + B.cap(i), 0);
+    setStatus('ok', '✓ ' + label, `${got} of ${tot} on the bill`);
+    return;
+  }
+  // not counted: it is on the PokPok bill but should not be
+  const x = { code, label, price, t: V.localNow(), why: '' };
+  if (m.state === 'already') {
+    const li = m.line != null ? m.line : -1, it = li >= 0 ? B.o.items[li] : null, packedLess = it && B.cap(li) < it.qty;
+    x.why = packedLess ? 'more than Scan Verify packed' : 'one too many'; B.flags[packedLess ? 'more' : 'extra'] = 1;
+    B.extras.push(x); render();
+    setStatus('dup', packedLess ? '✗ MORE THAN PACKED' : '🔁 ONE TOO MANY · ស្កេនស្ទួន', `${name} — ${packedLess ? 'Scan Verify packed only ' + B.cap(li) : 'already on the bill ' + (it ? B.billed[li] + ' of ' + B.cap(li) : '')}.<br><b>Delete the extra in PokPok</b>, then tap the button.`);
+  } else if (m.state === 'wrongvariant') {
+    const lines = (m.rel || []).map(i => lineTxt(B.o.items[i])).join(' | ');
+    x.why = 'wrong colour/size'; B.flags.extra = 1; B.extras.push(x); render();
+    setStatus('bad', '✗ WRONG COLOUR/SIZE · ខុសពណ៌/ទំហំ', `${name}<br>The order has: ${lines}.<br><b>Delete it in PokPok</b> and scan the right one.`);
+  } else if (m.state === 'flagged') {
+    x.why = 'check by eye: ' + (m.why || (info && info.flagWhy) || 'label conflict'); B.flags.check = 1; B.extras.push(x); render();
+    setStatus('warn', '⚠ CHECK BY EYE · ពិនិត្យដោយភ្នែក', `${name}<br>${esc(m.why || (info && info.flagWhy) || '')}. It is not counted — compare with the order. If it is wrong, delete it in PokPok.<br>Still to bill: ${missTxt(B) || '—'}`);
+  } else {
+    x.why = 'not in this order'; B.flags.extra = 1; B.extras.push(x); render();
+    setStatus('bad', '✗ NOT IN THIS ORDER · មិនមែនក្នុង Order', `${name}<br><b>Delete it in PokPok.</b><br>Still to bill: ${missTxt(B) || '—'}`);
+  }
+  setAct([{ t: '🗑 I deleted it in PokPok', id: 'deleted', pri: true, f: () => delExtra(B.extras.length - 1) }]);
+}
+
+function delExtra(k) {
+  const B = cur; if (!B || !B.extras[k] || B.extras[k].del) return;
+  B.extras[k].del = V.localNow(); render();
+  if (isDone(B)) return billComplete(B);
+  setStatus('info', 'Removed from the bill: ' + (B.extras[k].label || B.extras[k].code), 'Still to bill: ' + (missTxt(B) || '—') + (liveExtras(B).length ? '<br>Still to delete: ' + liveExtras(B).map(x => esc(x.label || x.code)).join(', ') : ''));
+}
+function minusOne(i) {
+  const B = cur; if (!B || !B.billed[i]) return;
+  B.billed[i]--; for (let k = B.lines.length - 1; k >= 0; k--) if (B.lines[k].line === i && !B.lines[k].del) { B.lines[k].del = V.localNow(); break; }
+  render(); setStatus('info', 'Removed 1 × ' + B.o.items[i].code, 'Still to bill: ' + (missTxt(B) || '—'));
+}
+
+// when the last piece itself needs a fix, say the bill is otherwise complete (the red/amber message stays on top)
+const doneNote = B => isDone(B) ? `<br>✓ All items are on the bill. After the fix: Note <b>${esc(B.id)}</b> · total 💲 ${money(pokTotal(B).t)}, then Pay.` : '';
+async function billComplete(B) {
+  if (B.sv && B.sv.state !== 'complete' && B.sv.state !== 'short') {          // Scan Verify may have finished meanwhile: look once more
+    const again = await svState(B.o, B.id);
+    if (again.state === 'complete' || again.state === 'short') B.sv = again;
+  }
+  render();
+  if (cur !== B) return;
+  if (B.sv && (B.sv.state === 'none' || B.sv.state === 'open')) {
+    B.flags.sv = 1; render();
+    setStatus('bad', '✗ NOT CHECKED IN SCAN VERIFY · មិនទាន់ពិនិត្យ', `The bill matches the order, but Scan Verify has ${B.sv.state === 'none' ? 'not scanned' : 'not finished'} #${esc(B.id)}.<br><b>Check this order in Scan Verify first</b>, then Pay.`);
+    return;
+  }
+  const pt = pokTotal(B);
+  setStatus('done', '✓ BILL COMPLETE · ត្រឹមត្រូវ', `Note: <b>${esc(B.id)}</b> · PokPok total should be <b>💲 ${money(pt.t)}</b><br>Check the total on PokPok, then Pay.` + (B.flags.noprice ? '<br>⚠ A piece had no price: type it before Pay.' : '') + (B.sv && B.sv.state === 'unknown' ? '<br>☁ Scan Verify not checked (offline)' : ''));
+}
+
+/* ---------- input (browser / keyboard-wedge scanner) ---------- */
+$('scanbox').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const v = $('scanbox').value; $('scanbox').value = ''; window.billScan(v); } });
+$('scango').onclick = () => { const v = $('scanbox').value; $('scanbox').value = ''; window.billScan(v); $('scanbox').focus(); };
+$('staff').value = LB.get('staff', ''); $('staff').onchange = () => LB.set('staff', staffName());
+render(); catInit();
+authReady.then(ok => { if (ok) { loadOnlineBilled(); pushShifts(); } });
+setInterval(() => { shTick(); if (OUT.length) pushShifts(); }, 20000);
+window.submitShift = submitShift;
+</script>
+</body>
+</html>
