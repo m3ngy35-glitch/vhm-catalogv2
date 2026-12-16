@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121513">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>VHM Stream · phone</title>
+<!--
+  VHM host screen for the phone (new in the extension set, v1.0).
+  Tap to pick instead of typing: label, fit, type, note phrases, kg − / +, hide sizes, move, giveaway, look.
+  Same Firebase documents as host.html / the extension (kv/live_overlay_*, kv/live_log:*, kv/live_host_notes, kv/live_overlay_guides).
+  Reads kv/live_overlay_codes (codes seen on the Vrich laptop) for "Send code"; writes kv/live_overlay_cmd to ask the laptop to refresh stock.
+  host.html is not replaced: it keeps working as before.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #121513; color: #fff; font-family: 'Kantumruy Pro', 'Noto Sans Khmer', system-ui, sans-serif; }
+  .mono { font-family: 'Space Grotesk', system-ui, sans-serif; }
+  button, input, textarea { font: inherit; }
+  button { cursor: pointer; }
+  input:focus, textarea:focus, button:focus-visible { outline: 2px solid #5FD39A; outline-offset: 1px; }
+  #app { height: 100%; display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; }
+  .top { height: 56px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; padding-top: env(safe-area-inset-top); border-bottom: 1px solid #2E3531; }
+  .back { width: 44px; height: 44px; border-radius: 10px; border: 0; background: transparent; color: #fff; display: flex; align-items: center; justify-content: center; }
+  .dot { width: 10px; height: 10px; border-radius: 5px; background: #5FD39A; display: inline-block; margin-left: 4px; }
+  .dot.off { background: #E5484D; }
+  .ttl { font-weight: 700; font-size: 18px; white-space: nowrap; }
+  .tr { margin-left: auto; font-size: 13px; color: #B3BAB5; white-space: nowrap; }
+  .body { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .nav { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #2E3531; background: #151816; }
+  .nav button { height: 48px; border-radius: 10px; border: 0; font-size: 14px; font-weight: 700; background: #1E2320; color: #fff; }
+  .nav button.on { background: #E1E4E1; color: #121513; }
+  .card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; border: 0; border-radius: 14px; padding: 12px 14px; color: #fff; text-align: left; background: #1E2320; border-top: 4px solid var(--c); }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .tag { font-size: 12px; font-weight: 700; color: #121513; background: var(--c); border-radius: 999px; padding: 1px 10px; white-space: nowrap; }
+  .sub { font-size: 13px; color: #B3BAB5; }
+  .dim { font-size: 12px; color: #8C948F; }
+  .big { font-size: 30px; font-weight: 700; line-height: 1; }
+  .gold { color: #F1D88E; font-weight: 700; }
+  .ln { font-size: 15px; font-weight: 600; }
+  .warn { font-size: 12px; color: #FFD98A; background: #4A3A12; border-radius: 6px; padding: 3px 8px; }
+  .lbl { font-size: 13px; color: #B3BAB5; margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .chip { min-height: 44px; border-radius: 10px; padding: 0 12px; font-size: 14px; font-weight: 700; border: 1px solid #3A413C; background: transparent; color: #fff; }
+  .chip.on { color: #121513; }
+  .panel { display: flex; flex-direction: column; gap: 6px; background: #1E2320; border-radius: 12px; padding: 8px 10px; }
+  .step { display: flex; flex-direction: row; align-items: center; gap: 10px; }
+  .body > * { flex-shrink: 0; }
+  .sq { width: 48px; height: 44px; border-radius: 10px; border: 0; background: #2E3A33; color: #fff; font-size: 22px; flex: none; }
+  .sm { width: 38px; height: 40px; border-radius: 8px; border: 0; background: #2E3A33; color: #fff; font-size: 18px; flex: none; }
+  .val { min-width: 34px; text-align: center; font-size: 18px; font-weight: 700; }
+  .val.none { color: #B07A1E; }
+  .in { height: 46px; border-radius: 10px; border: 1px solid #3A413C; background: #0F1211; color: #fff; font-size: 16px; padding: 0 12px; width: 100%; }
+  textarea.in { height: auto; padding: 8px 12px; line-height: 1.4; }
+  .in.saving { border-color: #B07A1E; } .in.saved { border-color: #5FD39A; } .in.failed { border-color: #E5484D; }
+  .zc { min-width: 48px; height: 44px; border-radius: 10px; font-size: 15px; font-weight: 700; border: 1px solid #5FD39A; background: #173A2B; color: #fff; }
+  .zc.off { border: 1px dashed #3A413C; background: transparent; color: #6F7672; text-decoration: line-through; }
+  .bb { height: 50px; border-radius: 12px; border: 0; font-size: 15px; font-weight: 700; color: #fff; background: #2E3A33; }
+  .bb.green { background: #1D6E52; } .bb.red { background: #5A2626; } .bb.blue { background: #3A3F6B; } .bb.pink { background: #8A2F52; }
+  .g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .found { display: flex; align-items: center; gap: 10px; min-height: 60px; border-radius: 12px; border: 1px solid #2E3531; background: #1E2320; color: #fff; padding: 8px 12px; text-align: left; width: 100%; }
+  .found .go { font-size: 13px; font-weight: 700; background: #1D6E52; border-radius: 8px; padding: 8px 10px; white-space: nowrap; }
+  .toast { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 536px; margin: 0 auto; z-index: 5; font-size: 14px; border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 20px rgba(0,0,0,.35); background: #1F3A2C; color: #B6F0CF; }
+  .toast.bad { background: #4A3A12; color: #FFD98A; }
+  .pv { display: flex; flex-direction: column; gap: 3px; background: #1E2320; border-radius: 12px; padding: 12px; border-left: 4px solid #F4A6C0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top" id="top"></div>
+  <div class="body" id="body"></div>
+  <div class="nav" id="nav"></div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script>
+/* VHM overlay — shared logic for the extension (Vrich panel + reading window) and phone.html.
+   Writes exactly the same kv documents as the v1.15 bookmarklet and host screen:
+     kv/live_overlay_{shirt|pants|hand|hand2|promo}  {data: JSON string, updatedAt}
+     kv/live_overlay_settings / live_overlay_guides / live_host_notes  {data: JSON string, updatedAt}
+     kv/live_log:{CODE}  {data: object, updatedAt}  + kv/live_log_remote_edits mark (same as host screen)
+     kv/live_overlay_shown  codes.{CODE} = {first, last, n}  (same as bookmarklet)
+   New documents (nothing in v1.15 reads them):
+     kv/live_overlay_codes  codes.{CODE} = {price, type, colors (JSON), at}  — codes seen on the Vrich search pages, for the phone
+     kv/live_overlay_cmd    {data: {refresh: ISO}}  — phone asks the Vrich tabs to refresh stock */
+(function (root) {
+  'use strict';
+  var V = root.VHM = root.VHM || {};
+  V.FIREBASE = {
+    apiKey: 'AIzaSyDDQp5_gvuRdX0flKQ3gm3zXJM_SXWUJSE', authDomain: 'vhm-catalog.firebaseapp.com', projectId: 'vhm-catalog',
+    storageBucket: 'vhm-catalog.firebasestorage.app', messagingSenderId: '892196724857', appId: '1:892196724857:web:8ed3f5f056284b63aa34a8'
+  };
+  V.SLOTS = [
+    { id: 'shirt', km: 'អាវលើខ្លួន', en: 'Shirt', short: 'អាវ', color: '#7FB2FF' },
+    { id: 'pants', km: 'ខោលើខ្លួន', en: 'Pants', short: 'ខោ', color: '#5FD39A' },
+    { id: 'hand', km: 'លើដៃ', en: 'In hand', short: 'ដៃ', color: '#FFC94D' },
+    { id: 'hand2', km: 'លើដៃ ២', en: 'In hand 2', short: 'ដៃ ២', color: '#C9A6F4' }
+  ];
+  V.PROMO_COLOR = '#F4A6C0';
+  V.ORDER = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'];
+  V.FITS = ['រាងស្លុីម', 'រាងធម្មតា', 'រាងរលុង'];
+  V.STD_LABELS = ['អាវលើខ្លួន', 'ខោលើខ្លួន', 'អាវលើដៃ', 'ខោលើដៃ'];
+  V.STYLES = ['solid', 'smoked', 'champagne', 'espresso', 'titanium', 'glass', 'frost'];
+  V.DEF_SETTINGS = { textSize: 20, minText: 12, width: 2, mode: 'cards', pops: true, style: 'solid' };
+  V.GUIDE_SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'];
+
+  /* ---------- same rules as host.html v1.15 ---------- */
+  V.sizeKey = function (s) { var i = V.ORDER.indexOf(s); if (i >= 0) return i; var n = parseFloat(s); return isNaN(n) ? 999 : 100 + n; };
+  V.money = function (p) { p = String(p == null ? '' : p).trim(); if (!p) return ''; return /\$/.test(p) ? p : p + '$'; };
+  V.KINDS = {
+    shirt: { t: 'អាវ · S–4XL', kg: true },
+    pants: { t: 'ខោ · ចង្កេះ', kg: true, optional: true },
+    belt: { t: 'ខ្សែក្រវ៉ាត់ · cm', kg: false, unit: 'cm' },
+    glasses: { t: 'វ៉ែនតា · no size', kg: false, nosize: true },
+    mask: { t: 'ម៉ាស់ · no size', kg: false, nosize: true },
+    other: { t: 'Other · no size', kg: false, nosize: true }
+  };
+  V.guessKind = function (d, entry) {
+    if (entry && V.KINDS[entry.kind]) return entry.kind;
+    var t = [(entry && entry.garmentType) || '', (d && d.type) || '', (d && d.label) || ''].join(' ');
+    if (/ខ្សែក្រវ៉ាត់|ខ្សែ|belt/i.test(t)) return 'belt';
+    if (/វ៉ែនតា|glass/i.test(t)) return 'glasses';
+    if (/ម៉ាស់|mask/i.test(t)) return 'mask';
+    var zs = [];
+    ((d && d.colors) || []).forEach(function (c) { (c.sizes || []).forEach(function (s) { zs.push(String(s.z || '')); }); });
+    var real = zs.filter(function (z) { return z && z !== '—' && !/^(F|FREE|FS|OS)$/i.test(z); });
+    if (zs.length && !real.length) return 'other';
+    if (real.length && real.every(function (z) { return /^\d+(\.\d)?(CM)?$/i.test(z); })) {
+      return Math.max.apply(null, real.map(parseFloat)) >= 60 ? 'belt' : 'pants';
+    }
+    if (/ខោ/.test(t)) return 'pants';
+    return 'shirt';
+  };
+  var KIND_LABEL = { belt: 'ខ្សែក្រវ៉ាត់', glasses: 'វ៉ែនតា', mask: 'ម៉ាស់' };
+  V.defaultLabel = function (slotId, entry) {
+    var gt = String((entry && entry.garmentType) || '').trim();
+    if (gt && V.STD_LABELS.indexOf(gt) < 0) return gt;
+    var pants = /ខោ/.test(gt);
+    if (slotId === 'shirt') return 'អាវលើខ្លួន';
+    if (slotId === 'pants') return 'ខោលើខ្លួន';
+    return pants ? 'ខោលើដៃ' : 'អាវលើដៃ';
+  };
+  V.cardLabel = function (slotId, d, entry) {
+    if (d && d.label) return d.label;
+    var gt = String((entry && entry.garmentType) || '').trim(), k = V.guessKind(d, entry);
+    if (KIND_LABEL[k]) return gt && !/^(អាវ|ខោ)លើ/.test(gt) ? gt : KIND_LABEL[k];
+    return V.defaultLabel(slotId, entry);
+  };
+  V.autoLabel = function (slotId, d, entry) { var dd = JSON.parse(JSON.stringify(d || {})); delete dd.label; return V.cardLabel(slotId, dd, entry); };
+  V.showSize = function (z, kind) { return kind === 'belt' && /^\d+(\.\d)?$/.test(z) ? z + 'cm' : String(z).replace(/CM$/i, 'cm'); };
+  var TYPEP = /^(អាវ|ខោ|ឈុត|ស្បែកជើង|មួក|ខ្សែក្រវ៉ាត់|ខ្សែ|វ៉ែនតា|ម៉ាស់|កាបូប|ស្រោម)/;
+  V.colorName = function (c) { return TYPEP.test(c || '') ? '' : (c || ''); };
+  /* Vrich stock → [{c, sizes:['!M','L']}] (! = 2 or fewer left), same as host vrichColors */
+  V.vrichColors = function (d) {
+    return ((d && d.colors) || []).map(function (c) {
+      var z = (c.sizes || []).filter(function (x) { return x.remain > 0; }).sort(function (a, b) { return V.sizeKey(a.z) - V.sizeKey(b.z); })
+        .map(function (x) { return (x.remain <= 2 ? '!' : '') + x.z; });
+      return { c: V.colorName(c.c), sizes: z };
+    }).filter(function (c) { return c.sizes.length; });
+  };
+  /* what the stream shows for a slot: typed-by-hand colours if any, else Vrich */
+  V.streamColors = function (d) { return d && d.manual && d.manual.colors ? JSON.parse(JSON.stringify(d.manual.colors)) : V.vrichColors(d); };
+  V.colorsToText = function (cs) { return cs.map(function (c) { return (c.c ? c.c + ': ' : '') + c.sizes.map(function (z) { return String(z).replace(/^!/, ''); }).join(' '); }).join('\n'); };
+  V.textToColors = function (t) {
+    return String(t || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
+      var i = l.indexOf(':');
+      if (i < 0 && l.split(/[\s,]+/).every(function (t) { return /^!?(XS|S|M|L|XL|\dXL|\d{2,3})$/i.test(t); })) return { c: '', sizes: l.split(/[\s,]+/).filter(Boolean) };
+      var c = i >= 0 ? l.slice(0, i).trim() : l; var rest = i >= 0 ? l.slice(i + 1) : '';
+      return { c: c, sizes: rest.split(/[\s,]+/).filter(Boolean) };
+    });
+  };
+  V.weightIssues = function (w) {
+    var out = [], prev = null;
+    Object.keys(w || {}).sort(function (a, b) { return V.sizeKey(a) - V.sizeKey(b); }).forEach(function (s) {
+      var v = String(w[s] || '').trim(); if (!v) return;
+      var m = v.match(/(\d+(?:\.\d+)?)\s*(?:kg)?\s*[-–~]\s*(\d+(?:\.\d+)?)/i);
+      if (!m) { out.push(s + ' "' + v + '" is not a range'); return; }
+      var a = parseFloat(m[1]), b = parseFloat(m[2]), key = a + '-' + b;
+      if (a >= b) out.push(s + ' ' + v + ' is backwards');
+      if (prev && key === prev.key) out.push(s + ' same as ' + prev.s + ' (' + v + ')');
+      else if (prev && a < prev.a) out.push(s + ' starts lower than ' + prev.s);
+      prev = { s: s, a: a, key: key };
+    });
+    return out;
+  };
+  V.liveLogKey = function (code) { return 'live_log:' + String(code).trim().toUpperCase().replace(/\//g, '-'); };
+  V.esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+
+  /* ---------- Firestore ---------- */
+  var kvc = null;
+  V.kv = function () {
+    if (kvc) return kvc;
+    var fb = root.firebase;
+    if (!fb.apps.length) fb.initializeApp(V.FIREBASE);
+    kvc = fb.firestore().collection('kv');
+    return kvc;
+  };
+  V.parseData = function (snap) {
+    if (!snap || !snap.exists) return null; var v = snap.data().data;
+    if (v == null || v === '') return null;
+    if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return null; } }
+    return v;
+  };
+  /* same as host write(): a slot doc holds the payload as a JSON string, '' when empty */
+  V.writeSlot = function (slotId, payload) {
+    return V.kv().doc('live_overlay_' + slotId).set({ data: payload ? JSON.stringify(payload) : '', updatedAt: new Date() });
+  };
+  V.writeJsonDoc = function (name, obj) { return V.kv().doc(name).set({ data: JSON.stringify(obj), updatedAt: new Date() }); };
+
+  /* same as host saveEntry(): read the code's Live Log entry from the server, change it, write it back
+     and mark it in live_log_remote_edits so Live Log picks the change up */
+  V.saveEntry = function (code, slotData, change) {
+    code = String(code).toUpperCase();
+    var fb = root.firebase, db = fb.firestore(), ref = V.kv().doc(V.liveLogKey(code));
+    function merge(old) {
+      var e = old ? JSON.parse(JSON.stringify(old)) : {
+        code: code, showWeight: true,
+        colors: V.vrichColors(slotData || {}).map(function (c) { return { color: c.c, sizes: c.sizes.map(function (z) { return z.replace(/^!/, ''); }) }; }),
+        weights: {}
+      };
+      if (!old) e.colorsText = e.colors.map(function (c) { return c.color + ':' + c.sizes.join(' '); }).join('\n');
+      e.weights = Object.assign({}, e.weights || {});
+      change(e); e.updatedAt = new Date().toISOString();
+      return e;
+    }
+    return ref.get({ source: 'server' }).then(function (snap) {
+      var old = snap.exists ? snap.data().data : null;
+      if (typeof old === 'string') { try { old = JSON.parse(old); } catch (e) { old = null; } }
+      var ts = fb.firestore.FieldValue.serverTimestamp(), batch = db.batch(), mark = {};
+      mark[code] = new Date().toISOString();
+      batch.set(ref, { data: merge(old), updatedAt: ts });
+      batch.set(V.kv().doc('live_log_remote_edits'), { data: mark, updatedAt: ts }, { merge: true });
+      return batch.commit();
+    });
+  };
+  /* same as host saveHostNote() */
+  V.saveHostNote = function (code, v) {
+    code = String(code).trim().toUpperCase();
+    var ref = V.kv().doc('live_host_notes');
+    return ref.get({ source: 'server' }).then(function (snap) {
+      var old = snap.exists ? snap.data().data : null;
+      if (typeof old === 'string') { try { old = JSON.parse(old); } catch (e) { old = null; } }
+      var m = Object.assign({}, old || {}); if (v) m[code] = v; else delete m[code];
+      return ref.set({ data: JSON.stringify(m), updatedAt: new Date() });
+    });
+  };
+  /* same as host saveGuide() (kind 'shirt') */
+  V.saveGuide = function (guides, kind, size, v) {
+    var g = JSON.parse(JSON.stringify(guides || {}));
+    g[kind] = g[kind] || {};
+    if (v) g[kind][size] = String(v).replace(/\s*kg$/i, ''); else delete g[kind][size];
+    return V.writeJsonDoc('live_overlay_guides', g);
+  };
+  /* same as bookmarklet recordShown(): kv/live_overlay_shown codes.{CODE} = {first,last,n} */
+  V.recordShown = function (code) {
+    var ref = V.kv().doc('live_overlay_shown');
+    return ref.get({ source: 'server' }).then(function (snap) {
+      var all = snap.exists && snap.data().codes, cur = all && all[code];
+      var now = new Date().toISOString(), upd = { codes: {} };
+      upd.codes[code] = { first: (cur && cur.first) || now, last: now, n: ((cur && Number(cur.n)) || 0) + 1 };
+      return ref.set(upd, { merge: true });
+    }).catch(function () { /* the stream still updates; only the Inventory list misses this one */ });
+  };
+
+  /* ---------- live state: every doc the screens need, kept up to date ---------- */
+  V.watch = function (onChange) {
+    var kv = V.kv();
+    var S = { slots: {}, entries: {}, settings: Object.assign({}, V.DEF_SETTINGS), settingsRaw: {}, guides: {}, hostNotes: {}, codes: {}, cmd: null, online: true, ready: false };
+    var entryUnsubs = {}, t = null;
+    function changed() { if (t) return; t = setTimeout(function () { t = null; onChange(S); }, 30); }
+    function syncEntries() {
+      var want = {};
+      V.SLOTS.forEach(function (s) { var d = S.slots[s.id]; if (d && d.code) want[String(d.code).toUpperCase()] = 1; });
+      Object.keys(entryUnsubs).forEach(function (c) { if (!want[c]) { entryUnsubs[c](); delete entryUnsubs[c]; delete S.entries[c]; } });
+      Object.keys(want).forEach(function (c) {
+        if (entryUnsubs[c]) return;
+        entryUnsubs[c] = kv.doc('live_log:' + c.replace(/\//g, '-')).onSnapshot(function (snap) { S.entries[c] = V.parseData(snap); changed(); }, function () {});
+      });
+    }
+    ['promo'].concat(V.SLOTS.map(function (s) { return s.id; })).forEach(function (id) {
+      kv.doc('live_overlay_' + id).onSnapshot({ includeMetadataChanges: true }, function (snap) {
+        S.online = !(snap.metadata && snap.metadata.fromCache); S.ready = true;
+        S.slots[id] = V.parseData(snap); syncEntries(); changed();
+      }, function () { S.online = false; changed(); });
+    });
+    kv.doc('live_overlay_settings').onSnapshot(function (snap) {
+      var d = V.parseData(snap) || {}; S.settingsRaw = d;
+      S.settings = Object.assign({}, V.DEF_SETTINGS);
+      Object.keys(V.DEF_SETTINGS).forEach(function (k) { if (d[k] != null) S.settings[k] = d[k]; });
+      changed();
+    }, function () {});
+    kv.doc('live_overlay_guides').onSnapshot(function (snap) { S.guides = V.parseData(snap) || {}; changed(); }, function () {});
+    kv.doc('live_host_notes').onSnapshot(function (snap) { S.hostNotes = V.parseData(snap) || {}; changed(); }, function () {});
+    S.watchCodes = function () {
+      kv.doc('live_overlay_codes').onSnapshot(function (snap) { S.codes = (snap.exists && snap.data().codes) || {}; changed(); }, function () {});
+    };
+    S.watchCmd = function (cb) {
+      kv.doc('live_overlay_cmd').onSnapshot(function (snap) { var d = V.parseData(snap); S.cmd = d; cb(d); }, function () {});
+    };
+    return S;
+  };
+  /* settings are written whole, the same way the host screen does, keeping any key this version doesn't know */
+  V.writeSettings = function (S, patch) {
+    var next = Object.assign({}, S.settingsRaw || {}, S.settings, patch);
+    return V.writeJsonDoc('live_overlay_settings', next);
+  };
+
+  /* ---------- one slot, everything a screen shows about it ---------- */
+  V.slotInfo = function (S, slot) {
+    var d = S.slots[slot.id];
+    if (!d || !d.code) return null;
+    var code = String(d.code).toUpperCase(), entry = S.entries[code] || null;
+    var kind = V.guessKind(d, entry), K = V.KINDS[kind];
+    var guide = K.optional ? {} : ((S.guides && S.guides[kind]) || {});
+    var cols = V.streamColors(d);
+    var all = {}; cols.forEach(function (c) { c.sizes.forEach(function (z) { all[String(z).replace(/^!/, '')] = 1; }); });
+    var sizes = Object.keys(all).sort(function (a, b) { return V.sizeKey(a) - V.sizeKey(b); });
+    var w = (entry && entry.weights) || {};
+    var kgOn = K.kg && (!K.optional || Object.keys(w).some(function (z) { return String(w[z] || '').trim(); }) || sizes.some(function (z) { return /[A-Z]/i.test(z); }));
+    var missing = (!K.kg || K.optional) ? [] : sizes.filter(function (z) { return !String(w[z] || guide[z] || '').trim(); });
+    var wStock = {}; sizes.forEach(function (z) { if (w[z]) wStock[z] = w[z]; });
+    var warns = [];
+    if (!entry && K.kg && missing.length) warns.push('Not in Live Log — add the kg');
+    else if (missing.length) warns.push('No kg for ' + missing.join(', '));
+    if (entry) V.weightIssues(wStock).forEach(function (x) { warns.push('Check kg: ' + x); });
+    return {
+      d: d, code: code, entry: entry, kind: kind, K: K, kgOn: kgOn, guide: guide,
+      label: V.cardLabel(slot.id, d, entry), autoLabel: V.autoLabel(slot.id, d, entry),
+      price: String((entry && entry.price) || d.price || '').replace(/\$/g, ''), fit: (entry && entry.fit) || '',
+      note: String((entry && entry.note) || '').trim(), host: String((S.hostNotes || {})[code] || '').trim(),
+      cols: cols, sizes: sizes, weights: w, warns: warns, manual: !!d.manual
+    };
+  };
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
+(function () {
+  'use strict';
+  var V = window.VHM;
+  var NOTES = ['ទិញ ២ ថែម ១', 'សល់តិចណាស់!', 'តម្លៃពិសេសថ្ងៃនេះ', 'ដឹកជូនឥតគិតថ្លៃ'];
+  var TITLES = ['ថ្ងៃនេះ Giveaway!', 'ទាយលេខ ឈ្នះអាវ!', 'លេខឈ្នះ!'];
+  var EXTRA_LABELS = ['ខ្សែក្រវ៉ាត់', 'វ៉ែនតា', 'ម៉ាស់'];
+  var ui = { screen: 'home', edit: null, sendSlot: null, sq: '', toast: null, num: null };
+  var kgDraft = {}, kgTimer = {};
+  var S = null;
+  var $top = document.getElementById('top'), $body = document.getElementById('body'), $nav = document.getElementById('nav');
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function btn(text, cls, fn) { var b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
+  function chip(text, on, color, fn) { var b = btn(text, 'chip' + (on ? ' on' : ''), fn); b.setAttribute('aria-pressed', on ? 'true' : 'false'); if (on) { b.style.background = color || '#5FD39A'; b.style.borderColor = color || '#5FD39A'; } return b; }
+  function toast(t, bad, undo) { ui.toast = { t: t, bad: !!bad, undo: undo || null }; clearTimeout(ui.tt); ui.tt = setTimeout(function () { ui.toast = null; render(); }, undo ? 8000 : 3500); render(); }
+  function copy(x) { return x ? JSON.parse(JSON.stringify(x)) : null; }
+  /* undo: put slots back the way they were */
+  function undoSlots(before, what) {
+    return function () { ui.toast = null; Promise.all(Object.keys(before).map(function (id) { return V.writeSlot(id, before[id]); })).then(function () { toast('↩ Undone: ' + what); }, fail); };
+  }
+  /* safeguard: nothing that changes what's on stream is sent while offline */
+  function offline() { if (S.online && navigator.onLine !== false) return false; toast('❌ Offline — nothing was changed. Check the internet and try again.', true); return true; }
+  function fail(e) { toast('Not saved: ' + (e && e.message || e), true); }
+  function slotById(id) { return V.SLOTS.filter(function (s) { return s.id === id; })[0]; }
+  function onStreamCount() { return V.SLOTS.filter(function (s) { return S.slots[s.id] && S.slots[s.id].code; }).length; }
+  function saveInput(value, ph, onSave, label) {
+    var i = el('input', 'in'); i.value = value || ''; i.placeholder = ph || ''; if (label) i.setAttribute('aria-label', label);
+    var start = i.value;
+    i.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); i.blur(); } });
+    i.addEventListener('change', function () {
+      if (i.value.trim() === start.trim()) return;
+      i.classList.add('saving');
+      onSave(i.value.trim()).then(function () { start = i.value; i.classList.remove('saving'); i.classList.add('saved'); }, function (e) { i.classList.remove('saving'); i.classList.add('failed'); fail(e); });
+    });
+    return i;
+  }
+
+  /* ---------- home ---------- */
+  function homeScreen() {
+    V.SLOTS.forEach(function (s) {
+      var info = V.slotInfo(S, s);
+      var c = btn('', 'card', function () { if (info) { ui.edit = s.id; ui.screen = 'edit'; } else { ui.sendSlot = s.id; ui.screen = 'send'; } render(); });
+      c.style.setProperty('--c', s.color);
+      var h = el('div', 'row'); h.appendChild(el('span', 'tag', s.km));
+      h.appendChild(el('span', 'sub', info ? info.label : 'empty'));
+      var a = el('span', 'dim', info ? 'tap to edit' : 'tap to put a code'); a.style.marginLeft = 'auto'; h.appendChild(a);
+      c.appendChild(h);
+      if (info) {
+        var r = el('div', 'row'); r.style.alignItems = 'baseline'; r.style.gap = '10px';
+        r.appendChild(el('span', 'big mono', info.code));
+        var p = el('span', 'gold mono', V.money(info.price)); p.style.fontSize = '22px'; r.appendChild(p);
+        if (info.fit) { var f = el('span', 'dim', info.fit); f.style.cssText += ';margin-left:auto;font-weight:700;color:#fff;border:1px solid #3A413C;border-radius:999px;padding:1px 10px'; r.appendChild(f); }
+        c.appendChild(r);
+        info.cols.forEach(function (cc) { c.appendChild(el('div', 'ln', (cc.c ? cc.c + '  ' : '') + cc.sizes.map(function (z) { return V.showSize(String(z).replace(/^!/, ''), info.kind); }).join(' '))); });
+        if (!info.cols.length) c.appendChild(el('div', 'ln', 'អស់ស្តុក'));
+        if (info.kgOn) {
+          var wl = info.sizes.filter(function (z) { return info.weights[z]; }).map(function (z) { return z + ' ' + info.weights[z]; }).join(' · ');
+          if (wl) c.appendChild(el('div', 'sub', wl + ' kg'));
+        }
+        if (info.manual) c.appendChild(el('div', 'dim', '✋ typed by hand · stock refresh skips this card'));
+        if (info.host) { var hn = el('div', 'sub', '📌 ' + info.host); hn.style.color = '#FFC94D'; c.appendChild(hn); }
+        info.warns.forEach(function (w) { c.appendChild(el('div', 'warn', w)); });
+      }
+      $body.appendChild(c);
+    });
+    var pr = S.slots.promo || {};
+    var g = el('div', 'panel'); g.style.cssText = 'flex-direction:row;align-items:center;gap:10px;border-left:4px solid #F4A6C0;padding:12px 14px;border-radius:14px';
+    var gl = el('div'); gl.style.cssText = 'display:flex;flex-direction:column;gap:2px;flex:1;min-width:0';
+    var gt = el('span', null, 'GIVEAWAY'); gt.style.cssText = 'font-size:12px;font-weight:700;color:#F4A6C0'; gl.appendChild(gt);
+    var gs = el('span', 'ln', pr.title || '(no title yet)'); gs.style.cssText += ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis'; gl.appendChild(gs);
+    g.appendChild(gl);
+    var sw = btn(pr.show ? 'On stream' : 'Hidden', 'chip' + (pr.show ? ' on' : ''), function () { setPromo({ show: !pr.show }, pr.show ? 'Giveaway hidden' : 'Giveaway on stream'); });
+    if (pr.show) { sw.style.background = '#F4A6C0'; sw.style.borderColor = '#F4A6C0'; sw.style.color = '#3A0F22'; }
+    sw.style.minWidth = '96px'; sw.setAttribute('aria-pressed', pr.show ? 'true' : 'false'); g.appendChild(sw);
+    $body.appendChild(g);
+    $body.appendChild(btn('🔄 Refresh stock from Vrich', 'bb blue', function () {
+      V.writeJsonDoc('live_overlay_cmd', { refresh: new Date().toISOString(), from: 'phone' }).then(function () { toast('Asked the Vrich laptop to refresh stock'); }, fail);
+    }));
+  }
+
+  /* ---------- edit ---------- */
+  function editScreen() {
+    var s = slotById(ui.edit), info = V.slotInfo(S, s);
+    if (!info) { ui.screen = 'home'; return homeScreen(); }
+    var d = info.d, code = info.code;
+    function save(fn) { return V.saveEntry(code, d, fn).catch(fail); }
+    function writeSlot(p, msg, undoable) {
+      if (offline()) return Promise.resolve();
+      var um = {}; um[s.id] = copy(S.slots[s.id]);
+      return V.writeSlot(s.id, p).then(function () { if (msg) toast(msg, false, undoable ? undoSlots(um, msg) : null); }, fail);
+    }
+    /* always start from the slot as it is now in Firebase */
+    function fresh() { var x = S.slots[s.id]; return x && String(x.code).toUpperCase() === code ? JSON.parse(JSON.stringify(x)) : null; }
+    var h = el('div', 'row'); h.style.alignItems = 'baseline'; h.style.gap = '10px';
+    var tg = el('span', 'tag', s.km); tg.style.setProperty('--c', s.color); tg.style.alignSelf = 'center'; h.appendChild(tg);
+    h.appendChild(el('span', 'big mono', code));
+    if (info.manual) h.appendChild(el('span', 'dim', '✋ by hand'));
+    $body.appendChild(h);
+    info.warns.forEach(function (w) { $body.appendChild(el('div', 'warn', w)); });
+
+    /* label */
+    $body.appendChild(el('div', 'lbl', 'Label on stream'));
+    var lc = el('div', 'chips'), cur = d.label || '';
+    var labs = [''].concat(V.STD_LABELS.concat(EXTRA_LABELS).filter(function (l) { return l !== info.autoLabel; }));
+    if (cur && labs.indexOf(cur) < 0) labs.push(cur);
+    labs.forEach(function (l) {
+      lc.appendChild(chip(l ? l : 'Auto · ' + info.autoLabel, cur === l, null, function () {
+        var p = fresh(); if (!p) return; if (l && l !== info.autoLabel) p.label = l; else delete p.label; writeSlot(p);
+      }));
+    });
+    $body.appendChild(lc);
+
+    /* price */
+    var pp = el('div', 'panel step');
+    var pl = el('span', null, 'Price'); pl.style.flex = '1'; pp.appendChild(pl);
+    function bump(dv) {
+      var n = parseFloat(info.price); if (isNaN(n)) n = 0;
+      var dec = (String(info.price).split('.')[1] || '').length;
+      var v = (n + dv).toFixed(dec);
+      if (parseFloat(v) <= 0) { toast('Price must stay above 0', true); return; }
+      save(function (e) { e.price = v; });
+    }
+    var m = btn('−', 'sq', function () { bump(-1); }); m.setAttribute('aria-label', 'Price down 1 dollar'); pp.appendChild(m);
+    var pin = saveInput(info.price, 'price', function (v) {
+      var n = parseFloat(String(v).replace(/\$/g, '')), vp = parseFloat(d.price);
+      if (isNaN(n) || n <= 0) return Promise.reject(new Error('Price must be a number above 0'));
+      if (vp > 0 && Math.abs(n - vp) / vp > 0.5 && !confirm('Vrich price is ' + vp + '$. Show ' + n + '$ on stream?')) return Promise.reject(new Error('kept the old price'));
+      return V.saveEntry(code, d, function (e) { e.price = String(v).replace(/\$/g, '').trim(); });
+    }, 'Price');
+    pin.inputMode = 'decimal'; pin.className += ' mono'; pin.style.cssText += ';width:84px;text-align:center;font-size:20px;font-weight:700;color:#F1D88E';
+    pp.appendChild(pin);
+    var pl2 = btn('+', 'sq', function () { bump(1); }); pl2.setAttribute('aria-label', 'Price up 1 dollar'); pp.appendChild(pl2);
+    $body.appendChild(pp);
+
+    /* fit */
+    if (info.K.kg || info.fit) {
+      $body.appendChild(el('div', 'lbl', 'Fit'));
+      var fc = el('div', 'g4');
+      [''].concat(V.FITS).forEach(function (f) { var b = chip(f || 'No fit', info.fit === f, null, function () { save(function (e) { e.fit = f; }); }); b.style.padding = '0 4px'; b.style.fontSize = '13px'; fc.appendChild(b); });
+      $body.appendChild(fc);
+    }
+    /* item type */
+    $body.appendChild(el('div', 'lbl', 'Item type'));
+    var kc = el('div', 'chips'), setKind = info.entry && V.KINDS[info.entry.kind] ? info.entry.kind : '';
+    var autoK = V.guessKind(d, Object.assign({}, info.entry || {}, { kind: '' }));
+    kc.appendChild(chip('Auto · ' + V.KINDS[autoK].t.split(' · ')[0], !setKind, null, function () { save(function (e) { delete e.kind; }); }));
+    Object.keys(V.KINDS).forEach(function (k) { kc.appendChild(chip(V.KINDS[k].t.split(' · ')[0], setKind === k, null, function () { save(function (e) { e.kind = k; }); })); });
+    $body.appendChild(kc);
+
+    /* kg − / + */
+    if (info.kgOn && info.sizes.length) {
+      var kh = el('div', 'row'); kh.appendChild(el('span', 'lbl', 'Weight per size (kg)')); var kn = el('span', 'dim', '− + changes by 1'); kn.style.marginLeft = 'auto'; kh.appendChild(kn);
+      $body.appendChild(kh);
+      var kp = el('div', 'panel');
+      var draft = kgDraft[code] = kgDraft[code] || {};
+      function cur2(z) { var v = draft[z] != null ? draft[z] : (info.weights[z] || ''); var m2 = String(v).match(/(\d+)\s*[-–~]\s*(\d+)/); return m2 ? [+m2[1], +m2[2]] : null; }
+      info.sizes.forEach(function (z, i) {
+        var w = cur2(z);
+        function set(fn) {
+          var v = cur2(z);
+          if (!v) { var prev = i > 0 ? cur2(info.sizes[i - 1]) : null, g = String(info.guide[z] || '').match(/(\d+)\s*[-–~]\s*(\d+)/); v = prev ? [prev[1], prev[1] + 7] : g ? [+g[1], +g[2]] : [55, 62]; }
+          fn(v); draft[z] = v[0] + '-' + v[1]; render();
+          clearTimeout(kgTimer[code]);
+          kgTimer[code] = setTimeout(function () {
+            var snap = Object.assign({}, draft);
+            V.saveEntry(code, d, function (e) { Object.keys(snap).forEach(function (k) { e.weights[k] = snap[k]; }); })
+              .then(function () { Object.keys(snap).forEach(function (k) { if (draft[k] === snap[k]) delete draft[k]; }); toast('kg saved for ' + code); }, fail);
+          }, 900);
+        }
+        var r = el('div', 'row'); r.style.gap = '4px';
+        var zl = el('span', null, V.showSize(z, info.kind)); zl.style.cssText = 'width:42px;font-weight:700;font-size:16px'; r.appendChild(zl);
+        var gk = !w && info.guide[z] ? String(info.guide[z]) : '';
+        r.appendChild(btn('−', 'sm', function () { set(function (v) { v[0]--; }); }));
+        r.appendChild(el('span', 'val mono' + (w ? '' : ' none'), w ? String(w[0]) : '—'));
+        r.appendChild(btn('+', 'sm', function () { set(function (v) { v[0]++; }); }));
+        var dash = el('span', 'dim', '–'); dash.style.cssText += ';width:10px;text-align:center'; r.appendChild(dash);
+        r.appendChild(btn('−', 'sm', function () { set(function (v) { v[1]--; }); }));
+        r.appendChild(el('span', 'val mono' + (w ? '' : ' none'), w ? String(w[1]) : '—'));
+        r.appendChild(btn('+', 'sm', function () { set(function (v) { v[1]++; }); }));
+        if (gk) { var gg = el('span', 'dim', 'guide ' + gk); gg.style.marginLeft = '4px'; r.appendChild(gg); }
+        kp.appendChild(r);
+      });
+      $body.appendChild(kp);
+    }
+
+    /* colours & sizes on stream: tap to hide / show */
+    var ch = el('div', 'row'); ch.appendChild(el('span', 'lbl', 'Colours & sizes on stream')); var cn = el('span', 'dim', 'tap to hide / show'); cn.style.marginLeft = 'auto'; ch.appendChild(cn);
+    $body.appendChild(ch);
+    var full = V.vrichColors(d), byHand = !full.length;
+    if (byHand) full = V.streamColors(d);
+    var shown = {}; V.streamColors(d).forEach(function (c) { c.sizes.forEach(function (z) { shown[c.c + '|' + String(z).replace(/^!/, '')] = 1; }); });
+    var cp = el('div', 'panel');
+    full.forEach(function (c) {
+      var r = el('div', 'row'); r.style.flexWrap = 'wrap'; r.style.gap = '6px';
+      var nm = el('span', 'ln', c.c || 'ស្តុក'); nm.style.minWidth = '56px'; r.appendChild(nm);
+      c.sizes.forEach(function (z) {
+        var zz = String(z).replace(/^!/, ''), on = !!shown[c.c + '|' + zz];
+        var b = btn(V.showSize(zz, info.kind), 'zc' + (on ? '' : ' off'), function () {
+          var next = {}; Object.keys(shown).forEach(function (k) { next[k] = 1; });
+          if (on) delete next[c.c + '|' + zz]; else next[c.c + '|' + zz] = 1;
+          var cols = full.map(function (fc) { return { c: fc.c, sizes: fc.sizes.filter(function (y) { return next[fc.c + '|' + String(y).replace(/^!/, '')]; }) }; }).filter(function (fc) { return fc.sizes.length; });
+          var all = full.reduce(function (a, fc) { return a + fc.sizes.length; }, 0), now = cols.reduce(function (a, fc) { return a + fc.sizes.length; }, 0);
+          var p = fresh(); if (!p) return;
+          if (!byHand && now === all) delete p.manual; else p.manual = { colors: cols };
+          writeSlot(p, (on ? 'Hidden ' : 'Showing ') + (c.c ? c.c + ' ' : '') + zz);
+        });
+        b.setAttribute('aria-pressed', on ? 'true' : 'false'); r.appendChild(b);
+      });
+      cp.appendChild(r);
+    });
+    cp.appendChild(el('span', 'dim', byHand ? 'Card typed by hand: tapping removes a size from it.' : 'Hiding only changes the stream; Vrich stock stays the same. While a size is hidden, stock refresh skips this card.'));
+    if (info.manual && !byHand) cp.appendChild(btn('↩ Use Vrich stock again', 'bb', function () { var p = fresh(); if (!p) return; delete p.manual; writeSlot(p, code + ' uses Vrich stock again'); }));
+    $body.appendChild(cp);
+
+    /* note on stream */
+    $body.appendChild(el('div', 'lbl', 'Note on stream'));
+    var nc = el('div', 'chips');
+    [''].concat(NOTES).concat(info.note && NOTES.indexOf(info.note) < 0 ? [info.note] : []).forEach(function (t) {
+      nc.appendChild(chip(t || 'No note', info.note === t, null, function () { save(function (e) { if (t) e.note = t; else delete e.note; }); }));
+    });
+    $body.appendChild(nc);
+    $body.appendChild(saveInput('', 'or type your own note', function (v) { return V.saveEntry(code, d, function (e) { if (v) e.note = v; else delete e.note; }); }, 'Note on stream'));
+    var hl = el('div', 'lbl', '📌 Our note (only on our screens, never on stream)'); hl.style.color = '#FFC94D'; $body.appendChild(hl);
+    var hi = saveInput(info.host, 'e.g. hold the black one', function (v) { return V.saveHostNote(code, v); }, 'Our note'); hi.style.borderColor = '#4A3A1A';
+    $body.appendChild(hi);
+
+    /* move / swap */
+    $body.appendChild(el('div', 'lbl', 'Move to'));
+    var mv = el('div', 'g4');
+    V.SLOTS.forEach(function (x) {
+      var on = x.id === s.id, other = S.slots[x.id];
+      var b = chip(x.short + (!on && other && other.code ? ' ⇄' : ''), on, x.color, function () {
+        if (on) return;
+        var mine = fresh(), theirs = other && other.code ? JSON.parse(JSON.stringify(other)) : null; if (!mine) return;
+        if (mine.label === V.autoLabel(s.id, d, info.entry)) delete mine.label;
+        if (offline()) return;
+        var um = {}; um[x.id] = copy(other && other.code ? other : null); um[s.id] = copy(S.slots[s.id]);
+        Promise.all([V.writeSlot(x.id, mine), V.writeSlot(s.id, theirs)]).then(function () { ui.edit = x.id; var m = code + ' → ' + x.km + (theirs ? ' · ' + theirs.code + ' swapped' : ''); toast(m, false, undoSlots(um, m)); }, fail);
+      });
+      b.style.padding = '0 4px'; mv.appendChild(b);
+    });
+    $body.appendChild(mv);
+    var acts = el('div', 'g2'); acts.style.paddingBottom = '6px';
+    acts.appendChild(btn('Remove from stream', 'bb red', function () { if (!confirm('Remove ' + code + ' from the stream?')) return; ui.screen = 'home'; writeSlot(null, code + ' removed from stream', true); }));
+    acts.appendChild(btn('Done', 'bb green', function () { ui.screen = 'home'; render(); }));
+    $body.appendChild(acts);
+  }
+
+  /* ---------- send ---------- */
+  function sendScreen() {
+    if (!ui.sendSlot) { var free = V.SLOTS.filter(function (s) { return !(S.slots[s.id] && S.slots[s.id].code); })[0]; ui.sendSlot = (free || V.SLOTS[2]).id; }
+    var sl = slotById(ui.sendSlot);
+    $body.appendChild(el('div', 'lbl', 'Put on'));
+    var g = el('div', 'g4');
+    V.SLOTS.forEach(function (x) { var has = S.slots[x.id] && S.slots[x.id].code; var b = chip(x.short + (has ? ' · ' + has : ''), x.id === ui.sendSlot, x.color, function () { ui.sendSlot = x.id; render(); }); b.style.padding = '0 4px'; b.style.fontSize = '12px'; g.appendChild(b); });
+    $body.appendChild(g);
+    var q = el('input', 'in'); q.placeholder = 'Find code'; q.value = ui.sq; q.style.textTransform = 'uppercase'; q.style.fontSize = '18px'; q.setAttribute('aria-label', 'Find code'); q.autocapitalize = 'characters';
+    var list = el('div'); list.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+    function fill() {
+      list.innerHTML = ''; ui.sq = q.value;
+      var t = q.value.trim().toUpperCase(), codes = S.codes || {};
+      var keys = Object.keys(codes).filter(function (c) { return !t || c.indexOf(t) >= 0; })
+        .sort(function (a, b) { return String(codes[b].at || '').localeCompare(String(codes[a].at || '')); }).slice(0, 60);
+      if (!keys.length) list.appendChild(el('div', 'dim', Object.keys(codes).length ? 'No code matches.' : 'No codes yet. Search codes on the Vrich laptop (with the VHM Stream extension) and they appear here.'));
+      keys.forEach(function (c) {
+        var e = codes[c], cols = []; try { cols = JSON.parse(e.colors || '[]'); } catch (x) { cols = []; }
+        var on = V.SLOTS.filter(function (x) { return S.slots[x.id] && String(S.slots[x.id].code).toUpperCase() === c; })[0];
+        var sub = V.vrichColors({ colors: cols }).map(function (k) { return ((k.c ? k.c + ' ' : '') + k.sizes.map(function (z) { return z.replace(/^!/, ''); }).filter(function (z) { return z !== '—'; }).join(' ')).trim(); }).join(' / ') || 'អស់ស្តុក';
+        var b = btn('', 'found', function () {
+          if (offline()) return;
+          if (ui.busy && Date.now() - ui.busy < 1500) return; ui.busy = Date.now();   /* one tap = one send */
+          var any = cols.some(function (k) { return (k.sizes || []).some(function (z) { return z.remain > 0; }); });
+          if (!any && !confirm(c + ' is sold out in every size. Put it on stream anyway?')) return;
+          var p = { code: c, price: e.price, type: e.type || '', colors: cols, at: new Date().toISOString() };
+          var prev = copy(S.slots[sl.id]), before = prev && prev.code, um = {}; um[sl.id] = prev;
+          V.writeSlot(sl.id, p).then(function () { V.recordShown(c); ui.screen = 'home'; ui.sq = ''; toast('✅ ' + c + ' → ' + sl.km + (before && String(before).toUpperCase() !== c ? ' · ' + before + ' replaced' : ''), false, undoSlots(um, c + ' → ' + sl.km)); }, fail);
+        });
+        var cc = el('span', 'mono', c); cc.style.cssText = 'font-size:22px;font-weight:700;min-width:64px'; b.appendChild(cc);
+        var mid = el('span'); mid.style.cssText = 'display:flex;flex-direction:column;gap:1px;flex:1;min-width:0';
+        var pr = el('span', 'gold', V.money(e.price) + (on ? ' · on stream: ' + on.km : '')); pr.style.fontSize = '14px'; mid.appendChild(pr);
+        var sb = el('span', 'dim', sub); sb.style.cssText += ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis'; mid.appendChild(sb);
+        b.appendChild(mid); b.appendChild(el('span', 'go', '→ ' + sl.short));
+        list.appendChild(b);
+      });
+    }
+    q.addEventListener('input', fill);
+    $body.appendChild(q);
+    $body.appendChild(el('div', 'dim', 'Codes searched on the Vrich laptop · recent first · stock as of that search'));
+    $body.appendChild(list); fill();
+  }
+
+  /* ---------- giveaway + look ---------- */
+  function setPromo(patch, msg) {
+    if (offline()) return Promise.resolve();
+    var pr = S.slots.promo || {}, um = { promo: copy(S.slots.promo) };
+    var p = { type: 'promo', show: pr.show != null ? pr.show : false, title: pr.title || '', lines: (pr.lines || []).slice(), at: new Date().toISOString() };
+    Object.keys(patch).forEach(function (k) { p[k] = patch[k]; });
+    return V.writeSlot('promo', p).then(function () { if (msg) toast(msg, false, undoSlots(um, msg)); }, fail);
+  }
+  function setLine(lines, prefix, text) { var out = lines.filter(function (l) { return l.indexOf(prefix) !== 0; }); if (text) out.push(text); return out; }
+  function giveScreen() {
+    var pr = S.slots.promo || {}, lines = (pr.lines || []).slice();
+    $body.appendChild(el('div', 'lbl', 'Title'));
+    var tc = el('div', 'chips');
+    TITLES.concat(pr.title && TITLES.indexOf(pr.title) < 0 ? [pr.title] : []).forEach(function (t) { tc.appendChild(chip(t, pr.title === t, '#F4A6C0', function () { setPromo({ title: t }); })); });
+    $body.appendChild(tc);
+    $body.appendChild(el('div', 'lbl', 'Prize (pick a code)'));
+    var prizeLine = lines.filter(function (l) { return l.indexOf('រង្វាន់') === 0; })[0] || '';
+    var pc = el('div', 'chips'), seen = {};
+    var cands = V.SLOTS.map(function (s) { return S.slots[s.id] && S.slots[s.id].code; }).filter(Boolean)
+      .concat(Object.keys(S.codes || {}).sort(function (a, b) { return String(S.codes[b].at || '').localeCompare(String(S.codes[a].at || '')); }).slice(0, 8));
+    cands.forEach(function (c) { c = String(c).toUpperCase(); if (seen[c]) return; seen[c] = 1;
+      var on = prizeLine.indexOf(c) >= 0;
+      var b = chip(c, on, '#F4A6C0', function () { setPromo({ lines: setLine(lines, 'រង្វាន់', on ? '' : 'រង្វាន់: ' + c + ' ១ ដើម') }); }); b.className += ' mono'; pc.appendChild(b); });
+    $body.appendChild(pc);
+    var numLine = lines.filter(function (l) { return l.indexOf('លេខឈ្នះ') === 0; })[0] || '';
+    var shownNum = (numLine.match(/(\d{2})/) || [])[1];
+    if (ui.num == null && shownNum != null) ui.num = +shownNum;
+    var np = el('div', 'panel step');
+    var nl = el('span', null, 'Winning number'); nl.style.flex = '1'; np.appendChild(nl);
+    np.appendChild(btn('−', 'sq', function () { ui.num = ui.num == null ? 0 : (ui.num + 99) % 100; render(); }));
+    var nv = el('span', 'mono', ui.num == null ? '--' : (ui.num < 10 ? '0' : '') + ui.num); nv.style.cssText = 'min-width:56px;text-align:center;font-size:24px;font-weight:700'; np.appendChild(nv);
+    np.appendChild(btn('+', 'sq', function () { ui.num = ui.num == null ? 0 : (ui.num + 1) % 100; render(); }));
+    $body.appendChild(np);
+    var numTxt = ui.num == null ? '' : (ui.num < 10 ? '0' : '') + ui.num;
+    var rv = btn(numLine ? 'Winning number ' + (shownNum || '') + ' is on stream · tap to take it off' : 'Show winning number on stream', 'bb', function () {
+      if (numLine) setPromo({ lines: setLine(lines, 'លេខឈ្នះ', '') }, 'Winning number taken off');
+      else if (ui.num == null) toast('Pick the number first', true);
+      else setPromo({ lines: setLine(lines, 'លេខឈ្នះ', 'លេខឈ្នះ: ' + numTxt) }, 'Winning number ' + numTxt + ' on stream');
+    });
+    if (numLine) { rv.style.background = '#F4A6C0'; rv.style.color = '#3A0F22'; } else rv.style.border = '1px solid #F4A6C0';
+    if (numLine && shownNum !== numTxt && numTxt) { var up = btn('Change it to ' + numTxt, 'bb', function () { setPromo({ lines: setLine(lines, 'លេខឈ្នះ', 'លេខឈ្នះ: ' + numTxt) }); }); $body.appendChild(rv); $body.appendChild(up); }
+    else $body.appendChild(rv);
+    var pv = el('div', 'pv'); pv.appendChild(el('span', 'dim', pr.show ? 'On stream it reads' : 'Hidden · it would read'));
+    var pt = el('span', null, pr.title || '(no title)'); pt.style.cssText = 'font-size:17px;font-weight:700'; pv.appendChild(pt);
+    lines.forEach(function (l) { pv.appendChild(el('span', 'ln', l)); });
+    $body.appendChild(pv);
+    var ta = el('textarea', 'in'); ta.rows = 3; ta.value = lines.join('\n'); ta.setAttribute('aria-label', 'Giveaway lines');
+    ta.addEventListener('change', function () { setPromo({ lines: ta.value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean) }, 'Giveaway text saved'); });
+    var det = el('details'); var sm = el('summary', 'dim', 'Edit the lines as text'); sm.style.padding = '6px 0'; det.appendChild(sm); det.appendChild(ta); $body.appendChild(det);
+    var big = btn(pr.show ? 'Hide giveaway from stream' : 'Show giveaway on stream', 'bb ' + (pr.show ? '' : 'pink'), function () { setPromo({ show: !pr.show }, pr.show ? 'Giveaway hidden' : 'Giveaway on stream'); });
+    $body.appendChild(big);
+
+    var st = S.settings;
+    var lk = el('div', 'lbl', 'Overlay look'); lk.style.marginTop = '8px'; $body.appendChild(lk);
+    function set(patch) { V.writeSettings(S, patch).catch(fail); }
+    var sp = el('div', 'panel');
+    [['Text size', st.textSize, function () { set({ textSize: Math.max(12, st.textSize - 1) }); }, function () { set({ textSize: Math.min(30, st.textSize + 1) }); }],
+     ['Width', st.width + '/6', function () { set({ width: Math.max(1, st.width - 1) }); }, function () { set({ width: Math.min(3, st.width + 1) }); }]].forEach(function (r) {
+      var row = el('div', 'step'); var n = el('span', null, r[0]); n.style.flex = '1'; row.appendChild(n);
+      var a = btn('−', 'sq', r[2]); a.setAttribute('aria-label', r[0] + ' less'); row.appendChild(a);
+      var v = el('b', null, String(r[1])); v.style.cssText = 'min-width:44px;text-align:center;font-size:17px'; row.appendChild(v);
+      var b = btn('+', 'sq', r[3]); b.setAttribute('aria-label', r[0] + ' more'); row.appendChild(b);
+      sp.appendChild(row);
+    });
+    $body.appendChild(sp);
+    var sc = el('div', 'chips');
+    V.STYLES.forEach(function (k) { var b = chip(k.charAt(0).toUpperCase() + k.slice(1), (st.style || 'solid') === k, null, function () { set({ style: k }); }); b.style.fontSize = '13px'; sc.appendChild(b); });
+    $body.appendChild(sc);
+    var mg = el('div', 'g2'); mg.style.paddingBottom = '6px';
+    mg.appendChild(chip(st.mode === 'text' ? 'Text mode (safe)' : 'Cards', st.mode === 'text', '#FFC94D', function () { set({ mode: st.mode === 'text' ? 'cards' : 'text' }); }));
+    mg.appendChild(chip('Thank-you pop-ups: ' + (st.pops === false ? 'Off' : 'On'), st.pops !== false, null, function () { set({ pops: st.pops === false }); }));
+    $body.appendChild(mg);
+  }
+
+  /* ---------- frame ---------- */
+  var pending = false;
+  function busy() { var a = document.activeElement; return a && /INPUT|TEXTAREA/.test(a.tagName); }
+  function render() {
+    if (!S) return;
+    if (busy()) { pending = true; return; }
+    pending = false;
+    var keep = $body.scrollTop, scr = ui.screen;
+    $top.innerHTML = '';
+    if (scr === 'edit') { var b = btn('', 'back', function () { ui.screen = 'home'; render(); }); b.setAttribute('aria-label', 'Back'); b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>'; $top.appendChild(b); }
+    else $top.appendChild(el('span', 'dot' + (S.online ? '' : ' off')));
+    $top.appendChild(el('span', 'ttl mono', scr === 'edit' ? 'Edit card' : scr === 'send' ? 'Send a code' : scr === 'give' ? 'Giveaway & look' : 'VHM Stream'));
+    $top.appendChild(el('span', 'tr', (S.online ? '' : 'offline · ') + onStreamCount() + '/4 on stream'));
+    $body.innerHTML = '';
+    if (!S.ready) $body.appendChild(el('div', 'sub', 'Connecting…'));
+    else if (scr === 'edit') editScreen();
+    else if (scr === 'send') sendScreen();
+    else if (scr === 'give') giveScreen();
+    else homeScreen();
+    if (scr === ui.lastScr) $body.scrollTop = keep; else $body.scrollTop = 0;
+    ui.lastScr = scr;
+    $nav.innerHTML = '';
+    [['home', 'Stream'], ['send', 'Send code'], ['give', 'Giveaway']].forEach(function (t) {
+      var on = scr === t[0] || (t[0] === 'home' && scr === 'edit');
+      var b = btn(t[1], on ? 'on' : '', function () { ui.screen = t[0]; if (t[0] === 'send') ui.sendSlot = null; render(); });
+      b.setAttribute('aria-pressed', on ? 'true' : 'false'); $nav.appendChild(b);
+    });
+    var old = document.querySelector('.toast'); if (old) old.remove();
+    if (ui.toast) {
+      var tt = el('div', 'toast' + (ui.toast.bad ? ' bad' : '')); tt.style.display = 'flex'; tt.style.alignItems = 'center'; tt.style.gap = '10px';
+      var tx = el('span', null, ui.toast.t); tx.style.flex = '1'; tt.appendChild(tx);
+      if (ui.toast.undo) { var ub = btn('Undo', '', ui.toast.undo); ub.style.cssText = 'height:38px;border:0;border-radius:8px;background:#E1E4E1;color:#121513;font-weight:700;padding:0 14px'; tt.appendChild(ub); }
+      document.body.appendChild(tt);
+    }
+  }
+  document.addEventListener('focusout', function () { setTimeout(function () { if (pending && !busy()) render(); }, 60); });
+  S = V.watch(render);
+  S.watchCodes();
+  render();
+})();
+</script>
+</body>
+</html>
