@@ -276,6 +276,21 @@
     return card;
   }
 
+  /* Christmas look (optional): everything is in overlay-christmas.js, loaded only while that look is picked.
+     If the file cannot load, the cards simply stay in the Solid look. */
+  var xmas = null, xmasTag = null;
+  function christmasOn() {
+    var on = state.settings.style === 'christmas' && state.settings.mode !== 'text';
+    if (on && !xmas && !xmasTag) {
+      xmasTag = el('script'); xmasTag.src = 'overlay-christmas.js';
+      xmasTag.onload = function () { xmas = window.VHMChristmasOverlay.create(stage, col, !onlySlot); rerender(); };
+      xmasTag.onerror = function () { console.warn('Christmas look could not load — showing Solid'); xmasTag.remove(); xmasTag = null; };
+      document.head.appendChild(xmasTag);
+    }
+    if (xmas) xmas.toggle(on);
+    return on && !!xmas;
+  }
+
   var dropped = [];
   function render() {
     var st = state.settings;
@@ -288,6 +303,7 @@
     stage.classList.toggle('lux', luxOn);
     LUX.forEach(function (k) { stage.classList.toggle('s-' + k, luxOn && st.style === k); });
     stage.classList.toggle('frost', st.style === 'frost' && st.mode !== 'text');
+    stage.classList.toggle('christmas', christmasOn());
     col.style.right = SAFE + 'px';
     col.style.width = (onlySlot ? 540 - SAFE * 2 : Math.round((540 - CROP * 2) * st.width / 6) - GAP) + 'px';
     if (onlySlot) { col.style.right = 'auto'; col.style.left = SAFE + 'px'; col.style.top = SAFE + 'px'; col.style.alignItems = 'flex-start'; }
@@ -325,7 +341,7 @@
     }
     if (H > availH) apply(Math.max(MIN, shared * availH / H));
   }
-  function rerender() { dropped = []; render(); }
+  function rerender() { dropped = []; render(); if (xmas) xmas.sync(state.settings); }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { layout(); });
 
   /* ---------- demo data (no database) ---------- */
@@ -385,7 +401,7 @@
   kvc.doc('live_overlay_guides').onSnapshot(function (snap) { state.guides = parseData(snap) || {}; rerender(); }, function () {});
   kvc.doc('live_overlay_settings').onSnapshot(function (snap) {
     var d = parseData(snap) || {};
-    ['textSize', 'minText', 'width', 'mode', 'style'].forEach(function (k) { if (d[k] != null) state.settings[k] = d[k]; });
+    ['textSize', 'minText', 'width', 'mode', 'style', 'clear'].forEach(function (k) { if (d[k] != null) state.settings[k] = d[k]; });
     rerender();
   }, function (err) { console.warn('Settings listener failed — using the last settings', err); });
 })();

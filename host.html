@@ -142,6 +142,7 @@
   <span class="grp">Width <button class="sm" data-k="width" data-d="-1">−</button><b id="v_width">2/6</b><button class="sm" data-k="width" data-d="1">+</button></span>
   <button class="tbtn" id="modeBtn">🃏 Cards</button>
   <button class="tbtn" id="styleBtn">◼ Style: Solid</button>
+  <span class="grp" id="clearGrp" style="display:none">Card see-through <input type="range" id="clearIn" min="0" max="40" step="1" aria-label="Card see-through" style="width:150px;accent-color:var(--save)"><b id="v_clear">18%</b></span>
   <button class="tbtn" id="popsBtn">📣 Thank-you pop-ups: On</button>
   <button class="tbtn" id="giveBtn">🎁 Giveaway</button>
   <button class="tbtn" id="guideBtn">📏 Size guides</button>
@@ -165,7 +166,7 @@
   ];
   var params = new URLSearchParams(location.search);
   var demo = params.get('demo') === '1';
-  var state = { guides: {}, slots: {}, entries: {}, hostNotes: {}, settings: { textSize: 20, minText: 12, width: 2, mode: 'cards', pops: true, style: 'solid' } };
+  var state = { guides: {}, slots: {}, entries: {}, hostNotes: {}, settings: { textSize: 20, minText: 12, width: 2, mode: 'cards', pops: true, style: 'solid', clear: 18 } };
   var drafts = {};
   var grid = document.getElementById('grid');
 
@@ -612,6 +613,12 @@
     return { card: card, weight: 2 + Math.max(colors.length, 1) };
   }
 
+  var clearTimer = null;
+  function showClear(v) {
+    document.getElementById('clearIn').value = v;
+    document.getElementById('v_clear').textContent = v + '%' + (v >= 30 ? ' ⚠ hard to read' : '');
+  }
+
   var pending = false;
   function busyTyping() { var a = document.activeElement; return editing && a && grid.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); }
   function requestRender() { if (busyTyping()) { pending = true; return; } render(); }
@@ -624,8 +631,10 @@
     document.getElementById('v_minText').textContent = st.minText;
     document.getElementById('v_width').textContent = st.width + '/6';
     document.getElementById('modeBtn').textContent = st.mode === 'text' ? '🅰 Text mode (safe) — tap for Cards' : '🃏 Cards — tap for safe Text mode';
-    var STYLE_NAME = { solid: '◼ Solid', smoked: 'A Smoked Glass', champagne: 'B Champagne Stone', espresso: 'C Ambient Espresso', titanium: 'D Frosted Titanium', glass: '💎 Glass', frost: '❄️ Frost' };
+    var STYLE_NAME = { solid: '◼ Solid', smoked: 'A Smoked Glass', champagne: 'B Champagne Stone', espresso: 'C Ambient Espresso', titanium: 'D Frosted Titanium', glass: '💎 Glass', frost: '❄️ Frost', christmas: '🎄 Christmas' };
     document.getElementById('styleBtn').textContent = 'Style: ' + (STYLE_NAME[st.style] || STYLE_NAME.solid) + ' — tap to change';
+    document.getElementById('clearGrp').style.display = st.style === 'christmas' && st.mode !== 'text' ? '' : 'none';
+    if (!clearTimer) showClear(st.clear);
     var pb = document.getElementById('popsBtn');
     pb.textContent = st.pops === false ? '📣 Thank-you pop-ups: Off — tap to turn on' : '📣 Thank-you pop-ups: On — tap to turn off';
     pb.classList.toggle('on', st.pops !== false);
@@ -663,8 +672,16 @@
   document.getElementById('guideBtn').onclick = function () { guidesOpen = !guidesOpen; render(); };
   document.getElementById('giveBtn').onclick = function () { promoOpen = !promoOpen; if (!promoOpen) delete drafts.promo; render(); };
   document.getElementById('styleBtn').onclick = function () {
-    var order = ['solid', 'smoked', 'champagne', 'espresso', 'titanium', 'glass', 'frost'], next = JSON.parse(JSON.stringify(state.settings));
+    var order = ['solid', 'smoked', 'champagne', 'espresso', 'titanium', 'glass', 'frost', 'christmas'], next = JSON.parse(JSON.stringify(state.settings));
     next.style = order[(order.indexOf(next.style || 'solid') + 1) % order.length]; writeSettings(next);
+  };
+  /* Christmas look: how much of the camera shows through the cards. Moves the stream while you drag (at most ~5 saves a second) */
+  document.getElementById('clearIn').oninput = function () {
+    showClear(this.value);
+    if (!clearTimer) clearTimer = setTimeout(function () {
+      clearTimer = null;
+      var next = JSON.parse(JSON.stringify(state.settings)); next.clear = Number(document.getElementById('clearIn').value); writeSettings(next);
+    }, 200);
   };
   document.getElementById('popsBtn').onclick = function () {
     var next = JSON.parse(JSON.stringify(state.settings)); next.pops = next.pops === false; writeSettings(next);
@@ -759,7 +776,7 @@
   kvc.doc('live_overlay_guides').onSnapshot(function (snap) { state.guides = parseData(snap) || {}; requestRender(); }, function () {});
   kvc.doc('live_overlay_settings').onSnapshot(function (snap) {
     var d = parseData(snap) || {};
-    ['textSize', 'minText', 'width', 'mode', 'pops', 'style'].forEach(function (k) { if (d[k] != null) state.settings[k] = d[k]; });
+    ['textSize', 'minText', 'width', 'mode', 'pops', 'style', 'clear'].forEach(function (k) { if (d[k] != null) state.settings[k] = d[k]; });
     requestRender();
   }, function () {});
 })();
