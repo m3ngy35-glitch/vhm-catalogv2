@@ -36,6 +36,10 @@
   .nav button.on { background: #E1E4E1; color: #121513; }
   .card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; border: 0; border-radius: 14px; padding: 12px 14px; color: #fff; text-align: left; background: #1E2320; border-top: 4px solid var(--c); }
   .row { display: flex; align-items: center; gap: 8px; }
+  .cwrap { position: relative; } .cwrap .card .row { padding-right: 54px; }
+  .clr { position: absolute; top: 8px; right: 6px; width: 48px; height: 48px; border-radius: 12px; border: 1px solid #E5484D; background: #1E2320; color: #FF7A7E; font-size: 28px; line-height: 1; font-weight: 700; padding: 0; }
+  .pth { flex: none; width: 48px; height: 58px; border-radius: 8px; object-fit: cover; object-position: right center; background: #2A302C; }
+  .pth.l { width: 84px; height: 104px; }
   .tag { font-size: 12px; font-weight: 700; color: #121513; background: var(--c); border-radius: 999px; padding: 1px 10px; white-space: nowrap; }
   .sub { font-size: 13px; color: #B3BAB5; }
   .dim { font-size: 12px; color: #8C948F; }
@@ -190,6 +194,14 @@
   };
   V.liveLogKey = function (code) { return 'live_log:' + String(code).trim().toUpperCase().replace(/\//g, '-'); };
   V.esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+
+  /* ---------- Vrich pictures (v1.2) ----------
+     slot.img = Vrich's own picture number for that code (never guessed) · slot.noImg = staff chose not to use it.
+     Number 1 is the shop's bank card, never a product. */
+  V.picId = function (v) { return /^\d{1,12}$/.test(String(v == null ? '' : v)) && Number(v) > 1 ? String(v) : ''; };
+  V.picUrl = function (v) { return V.picId(v) ? 'https://vhmen.vrich619.com/product/img/' + V.picId(v) : ''; };
+  /* a stock refresh keeps the picture and the "do not use" choice */
+  V.keepPic = function (next, old) { if (old) { if (!next.img && old.img) next.img = old.img; if (old.noImg) next.noImg = true; } return next; };
 
   /* ---------- Firestore ---------- */
   var kvc = null;
@@ -377,6 +389,15 @@
     return i;
   }
 
+  /* cards move after a clear, so a fast second tap could land on another ×: ignore it */
+  var lastClear = 0;
+  function clearCode(s) {
+    if (Date.now() - lastClear < 800 || offline()) return; lastClear = Date.now();
+    var old = copy(S.slots[s.id]); if (!old || !old.code) return;
+    var um = {}, m = old.code + ' cleared'; um[s.id] = old; ui.screen = 'home';
+    V.writeSlot(s.id, null).then(function () { toast(m, false, undoSlots(um, m)); }, fail);
+  }
+
   /* ---------- home ---------- */
   function homeScreen() {
     V.SLOTS.forEach(function (s) {
@@ -385,7 +406,7 @@
       c.style.setProperty('--c', s.color);
       var h = el('div', 'row'); h.appendChild(el('span', 'tag', s.km));
       h.appendChild(el('span', 'sub', info ? info.label : 'empty'));
-      var a = el('span', 'dim', info ? 'tap to edit' : 'tap to put a code'); a.style.marginLeft = 'auto'; h.appendChild(a);
+      if (!info) { var a = el('span', 'dim', 'tap to put a code'); a.style.marginLeft = 'auto'; h.appendChild(a); }
       c.appendChild(h);
       if (info) {
         var r = el('div', 'row'); r.style.alignItems = 'baseline'; r.style.gap = '10px';
@@ -403,7 +424,11 @@
         if (info.host) { var hn = el('div', 'sub', '📌 ' + info.host); hn.style.color = '#FFC94D'; c.appendChild(hn); }
         info.warns.forEach(function (w) { c.appendChild(el('div', 'warn', w)); });
       }
-      $body.appendChild(c);
+      if (!info) { $body.appendChild(c); return; }
+      /* one tap on × clears the code. No pop-up: Undo waits 8 seconds in the message */
+      var wrap = el('div', 'cwrap'); wrap.appendChild(c);
+      var x = btn('×', 'clr', function () { clearCode(s); }); x.setAttribute('aria-label', 'Clear ' + info.code + ' from live'); wrap.appendChild(x);
+      $body.appendChild(wrap);
     });
     var pr = S.slots.promo || {};
     var g = el('div', 'panel'); g.style.cssText = 'flex-direction:row;align-items:center;gap:10px;border-left:4px solid #F4A6C0;padding:12px 14px;border-radius:14px';
@@ -418,6 +443,14 @@
     $body.appendChild(btn('🔄 Refresh stock from Vrich', 'bb blue', function () {
       V.writeJsonDoc('live_overlay_cmd', { refresh: new Date().toISOString(), from: 'phone' }).then(function () { toast('Asked the Vrich laptop to refresh stock'); }, fail);
     }));
+  }
+
+  /* each picture is loaded once and reused, so typing in the search box doesn't load them again */
+  var thumbs = {};
+  function thumb(id, size) {
+    var k = id + (size || ''); if (thumbs[k]) { thumbs[k].style.opacity = ''; return thumbs[k]; }
+    var i = thumbs[k] = el('img', 'pth' + (size ? ' ' + size : '')); i.alt = ''; i.loading = 'lazy'; i.crossOrigin = 'anonymous'; i.referrerPolicy = 'no-referrer'; i.src = V.picUrl(id);
+    i.onerror = function () { i.style.visibility = 'hidden'; delete thumbs[k]; }; return i;
   }
 
   /* ---------- edit ---------- */
@@ -439,6 +472,16 @@
     if (info.manual) h.appendChild(el('span', 'dim', '✋ by hand'));
     $body.appendChild(h);
     info.warns.forEach(function (w) { $body.appendChild(el('div', 'warn', w)); });
+
+    /* Vrich picture for the big card */
+    if (V.picId(d.img)) {
+      var pb = el('div', 'panel'); pb.style.cssText = 'flex-direction:row;align-items:center;gap:12px';
+      var pim = thumb(d.img, 'l'); if (d.noImg) pim.style.opacity = '.25'; pb.appendChild(pim);
+      var pt = el('div'); pt.style.cssText = 'display:flex;flex-direction:column;gap:8px;flex:1;min-width:0';
+      pt.appendChild(el('span', 'dim', d.noImg ? 'Picture hidden from the live' : 'Picture for the big card. Wrong product? Hide it.'));
+      pt.appendChild(btn(d.noImg ? 'Use picture' : 'Hide picture', 'bb', function () { var p = fresh(); if (!p) return; if (p.noImg) delete p.noImg; else p.noImg = true; writeSlot(p, p.noImg ? 'Picture hidden' : 'Picture on'); }));
+      pb.appendChild(pt); $body.appendChild(pb);
+    }
 
     /* label */
     $body.appendChild(el('div', 'lbl', 'Label on stream'));
@@ -583,7 +626,7 @@
     });
     $body.appendChild(mv);
     var acts = el('div', 'g2'); acts.style.paddingBottom = '6px';
-    acts.appendChild(btn('Remove from stream', 'bb red', function () { if (!confirm('Remove ' + code + ' from the stream?')) return; ui.screen = 'home'; writeSlot(null, code + ' removed from stream', true); }));
+    acts.appendChild(btn('× Clear ' + code, 'bb red', function () { clearCode(s); }));
     acts.appendChild(btn('Done', 'bb green', function () { ui.screen = 'home'; render(); }));
     $body.appendChild(acts);
   }
@@ -614,9 +657,12 @@
           var any = cols.some(function (k) { return (k.sizes || []).some(function (z) { return z.remain > 0; }); });
           if (!any && !confirm(c + ' is sold out in every size. Put it on stream anyway?')) return;
           var p = { code: c, price: e.price, type: e.type || '', colors: cols, at: new Date().toISOString() };
+          if (V.picId(e.img)) p.img = V.picId(e.img);
+          if (on) V.keepPic(p, S.slots[on.id]);   /* sending the same code again keeps "Hide picture" */
           var prev = copy(S.slots[sl.id]), before = prev && prev.code, um = {}; um[sl.id] = prev;
           V.writeSlot(sl.id, p).then(function () { V.recordShown(c); ui.screen = 'home'; ui.sq = ''; toast('✅ ' + c + ' → ' + sl.km + (before && String(before).toUpperCase() !== c ? ' · ' + before + ' replaced' : ''), false, undoSlots(um, c + ' → ' + sl.km)); }, fail);
         });
+        if (V.picId(e.img)) b.appendChild(thumb(e.img));
         var cc = el('span', 'mono', c); cc.style.cssText = 'font-size:22px;font-weight:700;min-width:64px'; b.appendChild(cc);
         var mid = el('span'); mid.style.cssText = 'display:flex;flex-direction:column;gap:1px;flex:1;min-width:0';
         var pr = el('span', 'gold', V.money(e.price) + (on ? ' · on stream: ' + on.km : '')); pr.style.fontSize = '14px'; mid.appendChild(pr);

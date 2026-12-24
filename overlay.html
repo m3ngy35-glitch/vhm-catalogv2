@@ -12,6 +12,8 @@
   Options in the link:
     ?slot=shirt|pants|hand|hand2   show only that one card (place it yourself in OBS)
     ?demo=1                        sample cards, no database (for setting up OBS)
+  v1.16: big cards (Outfit total / One code big picture) from overlay-big.js, shown only when the host screen asks
+         (kv/live_overlay_show), then back to the usual cards by itself. The game card stays. Without that file nothing changes.
   v1.15: no folding — 3+ cards all stay full cards, as before v1.14 (if they no longer fit the screen,
          the oldest is hidden, same as before). Tighter spacing — less gap between colour rows and weight rows, same layout and text size.
   v1.14: with 3+ product cards on stream, the newest 2 stay full and older ones become one-line chips
@@ -107,6 +109,8 @@
   .card.compact .label { font-size: 0.8em; }
   .card.compact .code { font-size: 1.05em; }
   .card.compact .price { font-size: 0.95em; }
+  /* while a big card is up: the usual product cards wait behind it, the game card stays */
+  #stage.vh-big #col .card:not([data-promo]), #stage.vh-big .anchor:not(.vh-game) { opacity: 0 !important; }
 </style>
 </head>
 <body>
@@ -341,7 +345,17 @@
     }
     if (H > availH) apply(Math.max(MIN, shared * availH / H));
   }
-  function rerender() { dropped = []; render(); if (xmas) xmas.sync(state.settings); }
+  function rerender() { dropped = []; render(); if (xmas) xmas.sync(state.settings); if (big) big.changed(); }
+
+  /* Big cards (optional): everything is in overlay-big.js. If it cannot load, the usual cards simply stay. */
+  var big = null, bigWait = null;
+  function loadBig() {
+    if (onlySlot) return;  /* ?slot=… sources show one card only */
+    var t = el('script'); t.src = 'overlay-big.js';
+    t.onload = function () { big = window.VHMBigOverlay.create({ stage: stage, col: col, state: state }); if (bigWait) { big.show(bigWait[0], bigWait[1]); bigWait = null; } };
+    t.onerror = function () { console.warn('Big cards could not load — the usual cards stay'); };
+    document.head.appendChild(t);
+  }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { layout(); });
 
   /* ---------- demo data (no database) ---------- */
@@ -398,6 +412,12 @@
       state.slots[s.id] = parseData(snap); syncEntryListeners(); rerender();
     }, function (err) { console.warn('Slot ' + s.id + ' listener failed — keeping the last cards on screen', err); });
   });
+  loadBig();
+  var showSeen = false;
+  if (!onlySlot) kvc.doc('live_overlay_show').onSnapshot(function (snap) {
+    var n = parseData(snap), first = !showSeen; showSeen = true;
+    if (big) big.show(n, first); else bigWait = [n, first];
+  }, function (err) { console.warn('Big card listener failed — the usual cards stay', err); });
   kvc.doc('live_overlay_guides').onSnapshot(function (snap) { state.guides = parseData(snap) || {}; rerender(); }, function () {});
   kvc.doc('live_overlay_settings').onSnapshot(function (snap) {
     var d = parseData(snap) || {};

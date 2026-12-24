@@ -17,6 +17,9 @@
            Saved per code in kv/live_host_notes, so it comes back the next time that code is on stream.
          · In-hand cards (អាវលើដៃ / ខោលើដៃ): the label is typed straight on the card — pick or type, no pop-up.
            The label box in the card tools works the same way (no pop-up) for every card.
+  v1.16: · Vrich picture on every card, "Show big", "Hide picture"; bar for Outfit total / Keep on / Usual cards (kv/live_overlay_show).
+         · × clears a code (or the game) from the live with one tap, no pop-up. Undo waits in the bar for 8 seconds.
+         · The game is one slim line, so the products keep the space.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -125,6 +128,62 @@
   .ed .lblin { background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-height: 40px; color: var(--text); }
   .legend { display: flex; gap: 22px; font-size: 16px; color: var(--sub); flex-wrap: wrap; }
   .legend b { color: var(--text); } .legend .l { color: var(--lowText); }
+  /* v1.16: picture on each card, one-tap clear, and the bar that chooses what viewers see */
+  .showbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px; background: var(--card); border-radius: 12px; }
+  .showbar .now { font-size: 18px; color: var(--sub); margin-right: auto; min-width: 250px; }
+  .showbar .now b { color: var(--text); font-size: 20px; }
+  .showbar .now.on b { color: var(--hand); }
+  .sbtn { font: 700 17px 'Kantumruy Pro', system-ui, sans-serif; min-height: 46px; padding: 6px 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: var(--text); cursor: pointer; }
+  .sbtn[aria-pressed=true] { background: var(--save); border-color: var(--save); color: #fff; }
+  .sbtn:disabled { opacity: .5; cursor: default; }
+  .sbtn:focus-visible, .tools:focus-visible { outline: 3px solid var(--hand); outline-offset: 2px; }
+  /* the game (giveaway) is one slim line, not a full card, so the products keep the space */
+  .gamebar { display: flex; align-items: center; gap: 8px; padding: 5px 16px; background: var(--card); border-radius: 12px; border-left: 8px solid var(--promo); }
+  .gamebar[hidden] { display: none; }
+  .gamebar .txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 600; }
+  .gamebar .txt b { color: var(--promo); margin-right: 8px; }
+  .gamebar .tools { flex-basis: auto; padding: 0 14px; font-size: 15px; height: 38px; min-height: 38px; } .gamebar .tools.x { flex-basis: 42px; padding: 0; font-size: 22px; }
+  .sbtn.undo { background: transparent; border-color: var(--hand); color: var(--hand); }
+  /* Every card has the same rows in the same places, so codes, prices, buttons and stock line up across the screen.
+     One text size for all cards, worked out from the narrowest card (--cw, set in fitCards), so it fits with one item or with four. */
+  #grid { --cw: 400px; --n: 4; --tw: 118px; }
+  #grid.narrow { --tw: 98px; }
+  #grid > .card[data-key] { gap: 10px; }
+  .top { flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 42px; }
+  .top .who { flex: 1; min-width: 0; line-height: 1.25; }
+  .top .slot, .top .age, .top .hand-tag { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top .slot { font-size: clamp(13px, calc(var(--cw) * 0.054), 17px); letter-spacing: 0; line-height: 1.4; }
+  .top .age { font-size: clamp(12px, calc(var(--cw) * 0.048), 14px); }
+  .top .hand-tag { font-size: 12px; background: none; padding: 0; }
+  .tools { flex: 0 0 42px; height: 42px; }
+  .tools.x { border-color: var(--bad); color: var(--bad); font-size: 22px; }
+  .card.open .tools.x { background: transparent; border-color: var(--bad); color: var(--bad); }
+  .tools.x:hover, .card.open .tools.x:hover { background: var(--bad); color: #fff; }
+  .head { display: flex; gap: 10px; align-items: flex-start; height: 158px; }
+  .head .l { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
+  .head .code { display: block; white-space: nowrap; line-height: 1; font-size: clamp(20px, min(calc(var(--cw) * 0.17), calc((var(--cw) - var(--tw) - 12px) / (var(--n) * .66))), 62px); height: 56px; display: flex; align-items: center; }
+  .head .pwrap, .head > .l > .price { height: 36px; align-items: baseline; }
+  .head .pin, .head .price { font-size: clamp(22px, calc(var(--cw) * 0.09), 28px); padding: 0; line-height: 1.2; }
+  .head .pin { field-sizing: content; width: auto !important; min-width: 1.6em; }
+  .head .meta { height: 56px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 2px 8px; font-size: clamp(14px, calc(var(--cw) * 0.06), 17px); line-height: 26px; overflow: hidden; }
+  .head .meta .fit { margin: 0; font-size: clamp(13px, calc(var(--cw) * 0.054), 15px); line-height: 24px; padding: 0 9px; }
+  .head .lblin { width: 6.4em; max-width: 100%; font-size: inherit; padding: 0; height: 26px; }
+  .head .thumb { flex: 0 0 var(--tw); height: 158px; }
+  .thumb { border-radius: 10px; background: var(--outBg); overflow: hidden; display: grid; place-items: center; text-align: center; font-size: 14px; font-weight: 600; color: var(--sub); padding: 6px; line-height: 1.3; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: right center; display: block; }
+  .thumb:has(img) { padding: 0; }
+  body.locked .showbar .sbtn { display: none; }
+  .card.onlive .thumb { box-shadow: 0 0 0 4px var(--hand); }
+  .hnote { font-size: 16px; height: 32px; text-overflow: ellipsis; }
+  .picacts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .picacts .sbtn { font-size: clamp(13px, calc(var(--cw) * 0.056), 16px); padding: 4px; min-height: 44px; white-space: nowrap; }
+  .picacts .only { grid-column: 1 / -1; }
+  .tbl { gap: 5px; }
+  .tbl .h { font-size: clamp(12px, calc(var(--cw) * 0.046), 15px); min-height: 20px; line-height: 20px; }
+  .tbl .h:first-child { text-align: left; }
+  .tbl .sz { font-size: clamp(18px, calc(var(--cw) * 0.07), 24px); }
+  .tbl .n { font-size: clamp(17px, calc(var(--cw) * 0.07), 24px); height: 41px; padding: 0; line-height: 41px; }
+  .tbl .kg, .kgin { font-size: clamp(16px, calc(var(--cw) * 0.06), 20px); height: 41px; padding: 0; line-height: 39px; }
 </style>
 </head>
 <body>
@@ -149,6 +208,8 @@
   <button class="tbtn" id="lookClose">▴ Close</button>
   <div class="legend"><span><b>5</b> pieces left</span><span class="l"><b style="color:inherit">2</b> only 1–2 left</span><span><s>0</s> sold out in that colour</span><span>— size not in this colour</span><span>✋ sizes typed by hand (🔄 Refresh won't overwrite them)</span><span>Dotted line = tap to type · tap a card for its tools</span></div>
 </div>
+<div class="showbar" id="showbar"><span class="now" id="showNow">On live now: <b>Usual cards</b></span><button type="button" class="sbtn undo" id="undoBtn" hidden>Undo</button><button type="button" class="sbtn" id="totalBtn">Outfit total</button><button type="button" class="sbtn" id="keepBtn">Keep on</button><button type="button" class="sbtn" id="usualBtn">Usual cards</button></div>
+<div class="gamebar" id="gameBar" hidden></div>
 <div id="grid"></div>
 <datalist id="stdLabels"><option value="អាវលើខ្លួន"><option value="ខោលើខ្លួន"><option value="អាវលើដៃ"><option value="ខោលើដៃ"></datalist>
 
@@ -503,19 +564,19 @@
       if (e.target.closest('input, select, textarea, button, .ed')) return;
       setOpen(isOpen ? null : key);
     });
-    var top = el('div', 'top'); top.appendChild(el('span', 'slot', s.name));
-    if (d.manual) top.appendChild(el('span', 'hand-tag', '✋ typed by hand'));
-    var a = ago(d.at); top.appendChild(el('span', 'age' + (a.old ? ' old' : ''), a.t));
+    var top = el('div', 'top'), who = el('div', 'who'); top.appendChild(who); who.appendChild(el('span', 'slot', s.name));
+    var a = ago(d.at); who.appendChild(el('span', 'age' + (a.old ? ' old' : ''), a.t + (d.manual ? ' · ✋ by hand' : '')));
     if (editing) {
-      top.appendChild(el('span', 'sp'));
-      var tb = el('button', 'tools', isOpen ? '✓' : '⋯'); tb.type = 'button'; tb.title = isOpen ? 'Close tools' : 'Label, fit, type, note, remove';
+      var tb = el('button', 'tools', isOpen ? '✓' : '⋯'); tb.type = 'button'; tb.title = isOpen ? 'Close tools' : 'Label, fit, type, note';
       tb.onclick = function () { setOpen(isOpen ? null : key); };
       top.appendChild(tb);
+      var xb = el('button', 'tools x', '×'); xb.type = 'button'; xb.title = 'Clear ' + d.code; xb.setAttribute('aria-label', 'Clear ' + d.code + ' from live');
+      xb.onclick = function () { clearSlot(s); }; top.appendChild(xb);
     }
     card.appendChild(top);
 
     /* code + price: price is typed straight in (dotted line) */
-    var cr = el('div', 'codeRow'); cr.appendChild(el('span', 'code', d.code));
+    var cr = el('div', 'l'); cr.appendChild(el('span', 'code', d.code));
     if (editing) {
       var pin = editable(price, 'pin', 'price', function (v) { return saveEntry(s, function (e) { e.price = v.replace(/\$/g, ''); }); });
       var fitW = function () { pin.style.width = Math.max(3, (pin.value || pin.placeholder).length + 0.5) + 'ch'; };
@@ -523,7 +584,8 @@
       var pw = el('span', 'pwrap'); pw.appendChild(pin);
       pw.appendChild(el('span', 'price', '$')); cr.appendChild(pw);
     } else cr.appendChild(el('span', 'price', money(price)));
-    card.appendChild(cr);
+    var head = el('div', 'head'); head.appendChild(cr); head.appendChild(picture(s)); card.appendChild(head);
+    if (show && show.codes && show.codes[s.id]) card.classList.add('onlive');
 
     /* 📌 our note: right under the code, host screen only */
     var hn = String((state.hostNotes || {})[String(d.code).toUpperCase()] || '').trim();
@@ -535,7 +597,8 @@
     if (editing && (s.id === 'hand' || s.id === 'hand2')) meta.appendChild(labelInput(s, label));
     else meta.appendChild(document.createTextNode(label));
     if (fit) meta.appendChild(el('span', 'fit', fit));
-    card.appendChild(meta);
+    cr.appendChild(meta);
+    if (editing) card.appendChild(pictureButtons(s));
     if (note) card.appendChild(el('div', 'notev', '📝 ' + note));
 
     var w = (entry && entry.weights) || {};
@@ -561,8 +624,8 @@
     } else if (colors.length && !inStock.length) {
       card.appendChild(el('div', 'warn', 'អស់ស្តុក — every size is sold out'));
     } else if (colors.length) {
-      var kcol = K.kg ? '90px ' : '';
-      var tbl = el('div', 'tbl'); tbl.style.gridTemplateColumns = (kind === 'belt' ? '74px ' : '50px ') + kcol + 'repeat(' + colors.length + ', minmax(0, 1fr))';
+      var kcol = K.kg ? 'clamp(60px, calc(var(--cw) * .28), 90px) ' : '';
+      var tbl = el('div', 'tbl'); tbl.style.gridTemplateColumns = (kind === 'belt' ? '74px ' : 'clamp(34px, calc(var(--cw) * .16), 50px) ') + kcol + 'repeat(' + colors.length + ', minmax(0, 1fr))';
       tbl.appendChild(el('span', 'h', kind === 'belt' ? 'LENGTH' : 'SIZE')); if (K.kg) tbl.appendChild(el('span', 'h', 'KG'));
       colors.forEach(function (c) { tbl.appendChild(el('span', 'h', c.c || 'stock')); });
       inStock.forEach(function (z) {  /* sizes sold out in every colour are listed once below, not as a row */
@@ -603,15 +666,132 @@
       ed.appendChild(nl);
       var acts = el('div', 'acts');
       if (d.manual) acts.appendChild(button('↩ Use Vrich stock', '', function () { var p = JSON.parse(JSON.stringify(d)); delete p.manual; write(s.id, p).catch(function (e) { alert(e.message); }); }));
-      acts.appendChild(button('✕ Remove from stream', 'danger', function () {
-        if (confirm('Remove ' + d.code + ' from the stream?')) { openCard = null; write(s.id, null).catch(function (e) { alert(e.message); }); }
-      }));
       acts.appendChild(button('✓ Done', 'save', function () { setOpen(null); }));
       ed.appendChild(acts);
       card.appendChild(ed);
     }
-    return { card: card, weight: 2 + Math.max(colors.length, 1) };
+    return { card: card, weight: 2 + Math.max(colors.length, 2) };
   }
+
+  /* ---------- v1.16: choose what viewers see ----------
+     kv/live_overlay_show = { mode:'total'|'one', slot, codes, label, keep, id }. Empty = usual stock cards.
+     The overlay runs the 10 seconds itself, so it still goes back to the usual cards if this screen is closed.
+     This screen counts the same 10 seconds for the bar. */
+  var show = null, showGot = 0, SHOW_SECS = 10;
+  var showNow = document.getElementById('showNow'), totalBtn = document.getElementById('totalBtn'), keepBtn = document.getElementById('keepBtn'), usualBtn = document.getElementById('usualBtn');
+  function priceOf(id) {
+    var d = state.slots[id]; if (!d || !d.code) return null;
+    var e = state.entries[String(d.code).toUpperCase()], n = parseFloat(String((e && e.price) || d.price || '').replace(/[^\d.]/g, ''));
+    return n > 0 ? Math.round(n * 100) : null;
+  }
+  function setShow(n) { if (n && (!show || show.id !== n.id || show.keep !== n.keep)) showGot = Date.now(); show = n; requestRender(); paintShow(); }
+  function writeShow(v) { if (demo) { setShow(v); return Promise.resolve(); } return kvc.doc('live_overlay_show').set({ data: v ? JSON.stringify(v) : '', updatedAt: new Date() }).catch(function (e) { alert('Could not change the live: ' + e.message); }); }
+  function shortLabel(s) {
+    var d = state.slots[s.id], l = cardLabel(s.id, d, state.entries[String(d.code).toUpperCase()]), m = TYPEP.exec(l);
+    return m ? m[0] : l;
+  }
+  function showOne(s) { var c = {}; c[s.id] = state.slots[s.id].code; writeShow({ mode: 'one', slot: s.id, codes: c, label: shortLabel(s), id: Date.now() }); }
+  function setPicHidden(s, hide) {
+    var p = JSON.parse(JSON.stringify(state.slots[s.id])); if (hide) p.noImg = true; else delete p.noImg;
+    write(s.id, p).catch(function (e) { alert(e.message); });
+  }
+  /* picture number from Vrich → its address. Number 1 is the shop's bank card, never a product. */
+  function picId(v) { return /^\d{1,12}$/.test(String(v == null ? '' : v)) && Number(v) > 1 ? String(v) : ''; }
+  var pics = {};  /* each picture is loaded once and kept, so redrawing the screen never blinks or loads it again */
+  function loadPic(id) {
+    var r = pics[id]; if (r) return r;
+    var im = new Image(); r = pics[id] = { im: im, state: 'wait' };
+    im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer';
+    im.onload = function () { r.state = 'ok'; requestRender(); };
+    im.onerror = function () { r.state = 'bad'; requestRender(); setTimeout(function () { if (pics[id] === r) { delete pics[id]; requestRender(); } }, 20000); };
+    im.src = 'https://vhmen.vrich619.com/product/img/' + id;
+    return r;
+  }
+  function picture(s) {
+    var d = state.slots[s.id], t = el('div', 'thumb'), id = picId(d.img);
+    if (!id) t.textContent = 'No picture from Vrich';
+    else if (d.noImg) t.textContent = 'Picture hidden';
+    else {
+      var r = loadPic(id);
+      if (r.state === 'ok') { var im = r.im.parentNode && grid.contains(r.im) ? r.im.cloneNode() : r.im; im.alt = 'Vrich picture of ' + d.code; t.appendChild(im); }
+      else t.textContent = r.state === 'bad' ? 'Picture did not load' : 'Loading…';
+    }
+    return t;
+  }
+  function pictureButtons(s) {
+    var d = state.slots[s.id], row = el('div', 'picacts'), on = !!show && show.mode === 'one' && show.slot === s.id;
+    var b = el('button', 'sbtn big', on ? 'Big: on live' : 'Show big'); b.type = 'button'; b.setAttribute('aria-pressed', String(on));
+    if (!priceOf(s.id)) { b.disabled = true; b.textContent = 'No price'; }
+    b.onclick = function () { showOne(s); }; row.appendChild(b);
+    if (picId(d.img)) { var h = el('button', 'sbtn', d.noImg ? 'Use picture' : 'Hide picture'); h.type = 'button'; h.onclick = function () { setPicHidden(s, !d.noImg); }; row.appendChild(h); } else b.classList.add('only');
+    return row;
+  }
+  /* same text size on every card: measured from the narrowest card and the longest code */
+  function fitCards() {
+    var c = [].slice.call(grid.querySelectorAll('.card[data-key]')); if (!c.length) return;
+    var w = Math.min.apply(null, c.map(function (x) { return x.clientWidth - 32; })), n = Math.max.apply(null, c.map(function (x) { return x.querySelector('.code').textContent.length; }));
+    grid.classList.toggle('narrow', w < 270); grid.style.setProperty('--cw', w + 'px'); grid.style.setProperty('--n', Math.max(3, n));
+  }
+  window.addEventListener('resize', fitCards);
+  /* One tap clears the code. No pop-up: an Undo button waits in the bar for 8 seconds instead. */
+  var undo = null, undoBtn = document.getElementById('undoBtn');
+  /* cards move after a clear, so a fast second tap could land on another ×: ignore it */
+  var lastClear = 0;
+  function tooFast() { var t = Date.now(), f = t - lastClear < 800; if (!f) lastClear = t; return f; }
+  function clearSlot(s) {
+    if (tooFast()) return;
+    var old = state.slots[s.id]; openCard = null;
+    write(s.id, null).then(function () { undo = { id: s.id, d: old, name: old.code, until: Date.now() + 8000 }; paintShow(); }).catch(function (e) { alert('Could not clear: ' + e.message); });
+  }
+  function filledSlot(id) { var d = state.slots[id]; return !!d && (id === 'promo' ? !!d.show : !!d.code); }
+  /* the game: × takes it off the live and keeps its text for next time */
+  var gameBar = document.getElementById('gameBar');
+  function paintGame() {
+    var d = state.slots.promo, on = !!d && !!d.show && !promoOpen; gameBar.hidden = !on; if (!on) return;
+    gameBar.innerHTML = ''; var t = el('span', 'txt'); t.appendChild(el('b', null, '🎁 Game on live')); t.appendChild(document.createTextNode([d.title].concat(d.lines || []).filter(Boolean).join(' · '))); gameBar.appendChild(t);
+    if (!editing) return;
+    var e = el('button', 'tools', 'Edit'); e.type = 'button'; e.onclick = function () { promoOpen = true; render(); }; gameBar.appendChild(e);
+    var x = el('button', 'tools x', '×'); x.type = 'button'; x.title = 'Hide the game from live'; x.setAttribute('aria-label', x.title);
+    x.onclick = function () {
+      if (tooFast()) return;
+      var old = JSON.parse(JSON.stringify(state.slots.promo)), off = JSON.parse(JSON.stringify(old)); off.show = false;
+      write('promo', off).then(function () { undo = { id: 'promo', d: old, name: 'game', until: Date.now() + 8000 }; paintShow(); }).catch(function (err) { alert('Could not hide the game: ' + err.message); });
+    }; gameBar.appendChild(x);
+  }
+  undoBtn.onclick = function () { var u = undo; undo = null; paintShow(); if (u && !filledSlot(u.id)) write(u.id, u.d).catch(function (e) { alert(e.message); }); };
+  /* the big card is over: 10 seconds passed, the code changed, or it has no price any more (the overlay does the same by itself) */
+  function checkShow() {
+    if (!show) return;
+    var over = !show.keep && Date.now() - showGot > SHOW_SECS * 1000;
+    var bad = Object.keys(show.codes || {}).some(function (id) {
+      var d = state.slots[id]; if (d === undefined && !demo) return false;            /* not received yet */
+      if (!d || d.code !== show.codes[id]) return true;
+      if (!demo && state.entries[String(d.code).toUpperCase()] === undefined) return false;
+      return !priceOf(id);
+    });
+    if (!over && !bad) return;
+    var kept = show.keep; show = null;
+    if (kept && editing) writeShow(null);   /* so a kept card can't come back later */
+    requestRender();
+  }
+  function paintShow() {
+    checkShow();
+    if (undo && (Date.now() > undo.until || (filledSlot(undo.id) && (undo.id === 'promo' || state.slots[undo.id].code !== undo.d.code)))) undo = null;
+    undoBtn.hidden = !undo; if (undo && undoBtn.textContent !== 'Undo clear ' + undo.name) undoBtn.textContent = 'Undo clear ' + undo.name;
+    var a = priceOf('shirt'), b = priceOf('pants'), left = Math.max(1, Math.ceil(SHOW_SECS - (Date.now() - showGot) / 1000));
+    totalBtn.disabled = !(a && b);
+    totalBtn.textContent = a && b ? 'Outfit total ' + ((a + b) / 100).toFixed(2) + '$' : 'Outfit total (needs shirt + pants)';
+    totalBtn.setAttribute('aria-pressed', String(!!show && show.mode === 'total'));
+    usualBtn.setAttribute('aria-pressed', String(!show));
+    keepBtn.disabled = !show; keepBtn.setAttribute('aria-pressed', String(!!show && !!show.keep));
+    showNow.classList.toggle('on', !!show);
+    var name = !show ? 'Usual cards' : (show.mode === 'total' ? 'Outfit total' : 'Big card ' + show.codes[show.slot]) + (show.keep ? ' · stays on' : ' · ' + left + ' s');
+    if (showNow.lastChild.textContent !== name) showNow.lastChild.textContent = name;
+  }
+  totalBtn.onclick = function () { writeShow({ mode: 'total', codes: { shirt: state.slots.shirt.code, pants: state.slots.pants.code }, id: Date.now() }); };
+  usualBtn.onclick = function () { writeShow(null); };
+  keepBtn.onclick = function () { if (show) { var n = JSON.parse(JSON.stringify(show)); n.keep = !n.keep; writeShow(n); } };
+  setInterval(paintShow, 250);
 
   var clearTimer = null;
   function showClear(v) {
@@ -644,8 +824,9 @@
     var gb = document.getElementById('giveBtn');
     gb.textContent = (promoOpen ? '🎁 Giveaway editor: open' : '🎁 Giveaway') + (promo && promo.show ? ' · on stream' : '');
     gb.classList.toggle('on', !!(promo && promo.show));
-    var showPromo = (editing && promoOpen) || !!(promo && promo.show);
+    var showPromo = editing && promoOpen;
     document.getElementById('guideBtn').textContent = guidesOpen ? '📏 Size guides: open' : '📏 Size guides';
+    paintShow(); paintGame();
     grid.innerHTML = '';
     var cols = [];
     if (editing && guidesOpen) { grid.appendChild(guidesCard()); cols.push(2); }
@@ -656,6 +837,7 @@
       cols.push(3);
     }
     grid.style.gridTemplateColumns = cols.map(function (n) { return 'minmax(0, ' + n + 'fr)'; }).join(' ');
+    fitCards();
   }
   setInterval(requestRender, 30000); /* keep the "stock X min ago" labels fresh */
 
@@ -771,6 +953,12 @@
       note.style.color = '';
     } else { note.textContent = 'Stock changes only when an admin sends it from Vrich'; note.style.color = ''; }
   }
+  var showSeen = false;
+  kvc.doc('live_overlay_show').onSnapshot(function (snap) {
+    var n = parseData(snap), first = !showSeen; showSeen = true;
+    if (first && n && !n.keep) n = null;   /* asked before this page was opened: already over */
+    setShow(n);
+  }, function () {});
   kvc.doc('live_overlay_session').onSnapshot(function (snap) { rec.session = snap.exists ? parseData(snap) : null; showRec(); }, function () {});
   kvc.doc('live_overlay_shown').onSnapshot(function (snap) { var c = snap.exists && snap.data().codes; rec.codes = c && typeof c === 'object' ? c : {}; showRec(); }, function () {});
   setInterval(showRec, 30000);

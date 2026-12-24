@@ -166,6 +166,29 @@
   }
   if (!order.length) { toast('អានស្តុកមិនបាន - no stock rows recognised', '#E24B4A'); return; }
 
+  /* Vrich's own picture number for each code, from the product rows on this page (never guessed).
+     One code has many rows (colour × size): the picture most in-stock rows use wins. */
+  function picId(v) { return /^\d{1,12}$/.test(String(v == null ? '' : v)) && Number(v) > 1 ? String(v) : ''; }
+  function rowPic(li) {
+    var p = null, $ = window.jQuery;
+    try { p = window.productHash && window.productHash.get(li.id); } catch (x) { p = null; }
+    if (!p && $) p = $(li).data('product');
+    return p ? picId(p.stock_image_id || p.image_id) : '';
+  }
+  (function () {
+    var votes = {};
+    document.querySelectorAll('.monitor-item:not(.dummy)').forEach(function (li) {
+      if (li.style.display === 'none' || li.getAttribute('hide') === '1') return;
+      var c = li.querySelector('.code'), r = li.querySelector('.remain'), id = rowPic(li); if (!c || !r || !id) return;
+      var parts = c.innerText.replace(/\s+/g, ' ').trim().replace(/^\*+\s*/, '').replace(/!/g, '').trim().split(' '), code = splitRow(parts.shift(), parts).code;
+      var v = votes[code] = votes[code] || {}, left = parseInt(String(r.innerText).replace(/,/g, '').split('/')[1], 10);
+      v[id] = (v[id] || 0) + (left > 0 ? 1000 : 1);
+    });
+    Object.keys(votes).forEach(function (code) { if (codes[code]) codes[code].img = Object.keys(votes[code]).sort(function (a, b) { return votes[code][b] - votes[code][a]; })[0]; });
+  })();
+  var noPic = {};   /* codes whose picture staff chose not to use */
+  function keepPic(next, old) { if (old) { if (!next.img && old.img) next.img = old.img; if (old.noImg) next.noImg = true; } return next; }
+
   /* Every code sent to a stream slot is also noted in kv/live_overlay_shown (code → first/last/n),
      so Live Log's End live can include it in the live record that VHM Inventory reads. */
   function recordShown(code) {
@@ -193,7 +216,7 @@
       try { var s = j && j.fields && j.fields.data && j.fields.data.stringValue; return s ? JSON.parse(s) : null; } catch (x) { return null; }
     }).catch(function () { return null; });
   }
-  function payloadFor(code) { var e = codes[code]; return { code: e.code, price: e.price, type: e.type || '', colors: e.colors, at: new Date().toISOString() }; }
+  function payloadFor(code) { var e = codes[code], p = { code: e.code, price: e.price, type: e.type || '', colors: e.colors, at: new Date().toISOString() }; if (e.img) p.img = e.img; return p; }
   /* Live Log entry check (read only) */
   function dec(v) {
     if (!v) return null;
@@ -294,6 +317,17 @@
       }).join('<br>');
       info.innerHTML = '<div style="font-size:18px;font-weight:700">' + e.code + ' <span style="color:#F1D88E">' + e.price + '</span></div><div style="font-size:12px;color:#ccc">' + avail + '</div>';
       P.appendChild(info);
+      var pb = document.createElement('div');
+      pb.style.cssText = 'display:flex;gap:10px;align-items:center;background:#232824;border-radius:8px;padding:8px;margin-bottom:8px;font-size:12px;color:#ccc';
+      if (e.img) {
+        var im = document.createElement('img'); im.src = '/product/img/' + e.img; im.alt = 'Vrich picture of ' + e.code;
+        im.style.cssText = 'width:84px;height:104px;object-fit:cover;object-position:right center;border-radius:6px;background:#111;flex:none' + (noPic[picked] ? ';opacity:.25' : '');
+        var pr = document.createElement('div'); pr.style.cssText = 'flex:1;min-width:0';
+        pr.textContent = noPic[picked] ? 'Picture will not be used.' : 'Is this the right product?';
+        pr.appendChild(btn(noPic[picked] ? 'Use picture' : 'Not this picture', '#2A302C', function () { noPic[picked] = !noPic[picked]; render(); }));
+        pb.appendChild(im); pb.appendChild(pr);
+      } else pb.textContent = 'No picture in Vrich for this code. The big card shows a plain drawing.';
+      P.appendChild(pb);
       var warn = document.createElement('div');
       warn.style.cssText = 'font-size:12px;margin:-2px 0 8px;padding:6px 8px;border-radius:8px;background:#232824;color:#bbb';
       warn.textContent = 'Checking Live Log weights…';
@@ -310,7 +344,8 @@
       SLOTS.forEach(function (s) {
         var b = btn('→ ' + s.km + '  (' + s.en + ')', '#1D6E52', function () {
           busy(b, 'Sending…');
-          put(s.id, payloadFor(picked)).then(function () { recordShown(picked); toast('✅ ' + picked + ' → ' + s.km); P.remove(); })
+          var pl = payloadFor(picked); if (noPic[picked]) pl.noImg = true;
+          put(s.id, pl).then(function () { recordShown(picked); toast('✅ ' + picked + ' → ' + s.km); P.remove(); })
             .catch(function (err) { toast('❌ ' + err.message, '#E24B4A'); render(); });
         });
         P.appendChild(b);
@@ -326,7 +361,7 @@
     var refresh = btn('🔄 Refresh stock of everything on stream', '#3A3F6B', function () {
       busy(refresh, 'Refreshing…');
       Promise.all(SLOTS.map(function (s) { return getSlot(s.id).then(function (d) { return { s: s, d: d }; }); })).then(function (rows) {
-        var jobs = rows.filter(function (r) { return r.d && r.d.code && !r.d.manual && codes[r.d.code]; }).map(function (r) { var pl = payloadFor(r.d.code); if (r.d.label) pl.label = r.d.label; return put(r.s.id, pl); });
+        var jobs = rows.filter(function (r) { return r.d && r.d.code && !r.d.manual && codes[r.d.code]; }).map(function (r) { var pl = payloadFor(r.d.code); if (r.d.label) pl.label = r.d.label; keepPic(pl, r.d); return put(r.s.id, pl); });
         return Promise.all(jobs).then(function () { var hand = rows.filter(function (r) { return r.d && r.d.manual; }).length; toast((jobs.length ? '✅ Refreshed ' + jobs.length + ' slot(s)' : 'Nothing on stream is on this page') + (hand ? ' · ✋ ' + hand + ' edited by hand kept' : ''), jobs.length ? '#1D9E75' : '#B07A1E'); render(); });
       }).catch(function (err) { toast('❌ ' + err.message, '#E24B4A'); render(); });
     });
@@ -336,14 +371,14 @@
       row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0;font-size:13px';
       row.innerHTML = '<span>' + s.km + ': <b class="v">…</b></span>';
       var c = document.createElement('button');
-      c.textContent = '✕ Clear';
-      c.style.cssText = 'background:#3A2424;color:#fff;border:0;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px';
+      c.textContent = '×'; c.title = 'Clear ' + s.en; c.setAttribute('aria-label', 'Clear ' + s.en + ' from live');
+      c.style.cssText = 'background:#3A2424;color:#fff;border:0;border-radius:6px;width:40px;height:32px;padding:0;cursor:pointer;font-size:20px;line-height:1';
       c.onclick = function () {
         c.disabled = true; c.textContent = '…';
         put(s.id, null).then(function () { toast('Cleared ' + s.km); render(); }).catch(function (err) { toast('❌ ' + err.message, '#E24B4A'); render(); });
       };
       row.appendChild(c); slotBox.appendChild(row);
-      getSlot(s.id).then(function (d) { row.querySelector('.v').textContent = d && d.code ? d.code + (d.manual ? ' ✋' : '') : '—'; });
+      getSlot(s.id).then(function (d) { if (d && d.noImg && codes[d.code] && noPic[d.code] == null) { noPic[d.code] = true; if (picked === d.code) { render(); return; } } row.querySelector('.v').textContent = d && d.code ? d.code + (d.manual ? ' ✋' : '') : '—'; });
     });
 
     var sep2 = document.createElement('div');
