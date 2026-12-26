@@ -20,6 +20,13 @@
   v1.16: · Vrich picture on every card, "Show big", "Hide picture"; bar for Outfit total / Keep on / Usual cards (kv/live_overlay_show).
          · × clears a code (or the game) from the live with one tap, no pop-up. Undo waits in the bar for 8 seconds.
          · The game is one slim line, so the products keep the space.
+  v1.19: · A sold-out size that also fits is named. Only one plain number counts as a viewer's kg. Keep on stays on for the same product.
+         · The weight guide shows only when overlay.html and overlay-big.js on the website know it too.
+  v1.18: · The weight guide loads after this screen has started. Slow, missing or broken, everything else still works.
+         · Weight box is in the "On live now" line and the size buttons beside Show big, so the stock stays where it was.
+         · No answer until the code's own kg has loaded. Only plain kg ranges count.
+  v1.17: · Viewer weight: type the kg once, every card answers with its size. One tap puts it on live with the big picture.
+         · "Show big" also shows the sizes and kg. "Sizes only" = without the picture. Needs overlay-weight.js.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -184,6 +191,31 @@
   .tbl .sz { font-size: clamp(18px, calc(var(--cw) * 0.07), 24px); }
   .tbl .n { font-size: clamp(17px, calc(var(--cw) * 0.07), 24px); height: 41px; padding: 0; line-height: 41px; }
   .tbl .kg, .kgin { font-size: clamp(16px, calc(var(--cw) * 0.06), 20px); height: 41px; padding: 0; line-height: 39px; }
+  /* v1.17: viewer weight */
+  .kgbox { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; color: var(--sub); }
+  .kgbox input { width: 74px; height: 46px; text-align: center; font: 700 24px 'Space Grotesk', sans-serif; color: var(--text); background: var(--field); border: 2px solid var(--hand); border-radius: 10px; }
+  .kgbox input:focus { outline: 3px solid var(--hand); outline-offset: 1px; }
+  .weightbar { display: flex; align-items: center; gap: 10px; }
+  @media (min-width: 1000px) {  /* always one line, also while Undo is showing, so the cards never jump */
+    .showbar.kg { flex-wrap: nowrap; gap: 8px; }
+    .showbar.kg .now { flex: 1 1 0; min-width: 130px; font-size: 16px; line-height: 1.25; max-height: 46px; overflow: hidden; }
+    .showbar.kg .now b { font-size: 17px; }
+    .showbar.kg .sbtn { padding: 6px 11px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+    .showbar.kg #keepBtn, .showbar.kg #usualBtn, .showbar.kg #undoBtn, .showbar.kg .weightbar { flex-shrink: 0; }
+  }
+  .kgbox input { height: 44px; }
+  @media (min-width: 700px) {
+    .picacts.kg { display: flex; gap: 6px; }
+    .picacts.kg .sbtn { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.12; font-size: clamp(12.5px, calc(var(--cw) * 0.047), 16px); padding: 2px 3px; }
+    .picacts.kg .ans { flex-grow: 1.45; }
+    .picacts.kg .ans.long { font-size: 12px; line-height: 1.05; padding: 0 2px; }
+  }
+  .wacts { display: contents; }
+  @media (min-width: 1000px) and (max-width: 1150px) { .showbar.kg .sbtn { padding: 6px 7px; font-size: 15px; } .showbar.kg .now { min-width: 100px; } .kgbox input { width: 62px; } }
+  @media (max-width: 699px) { .showbar .weightbar, .picacts.kg .wacts { display: none; } }  /* phone-size window: as before */
+  .tiny .picacts.kg { display: grid; }  /* very narrow cards: two rows of two */
+  .weightbar[hidden], body.locked .weightbar, .wacts .sbtn[hidden], .weightbar .sbtn[hidden] { display: none; }
+  .wacts .careful:not([aria-pressed=true]) { background: var(--warnBg); color: var(--warnText); }
 </style>
 </head>
 <body>
@@ -208,7 +240,7 @@
   <button class="tbtn" id="lookClose">▴ Close</button>
   <div class="legend"><span><b>5</b> pieces left</span><span class="l"><b style="color:inherit">2</b> only 1–2 left</span><span><s>0</s> sold out in that colour</span><span>— size not in this colour</span><span>✋ sizes typed by hand (🔄 Refresh won't overwrite them)</span><span>Dotted line = tap to type · tap a card for its tools</span></div>
 </div>
-<div class="showbar" id="showbar"><span class="now" id="showNow">On live now: <b>Usual cards</b></span><button type="button" class="sbtn undo" id="undoBtn" hidden>Undo</button><button type="button" class="sbtn" id="totalBtn">Outfit total</button><button type="button" class="sbtn" id="keepBtn">Keep on</button><button type="button" class="sbtn" id="usualBtn">Usual cards</button></div>
+<div class="showbar" id="showbar"><span class="now" id="showNow">On live now: <b>Usual cards</b></span><span class="weightbar" id="weightBar" hidden><label class="kgbox">Viewer <input id="kgIn" inputmode="decimal" autocomplete="off" maxlength="5" aria-label="Viewer weight in kg"> kg</label><button type="button" class="sbtn" id="pairBtn" hidden></button></span><button type="button" class="sbtn undo" id="undoBtn" hidden>Undo</button><button type="button" class="sbtn" id="totalBtn">Outfit total</button><button type="button" class="sbtn" id="keepBtn">Keep on</button><button type="button" class="sbtn" id="usualBtn">Usual cards</button></div>
 <div class="gamebar" id="gameBar" hidden></div>
 <div id="grid"></div>
 <datalist id="stdLabels"><option value="អាវលើខ្លួន"><option value="ខោលើខ្លួន"><option value="អាវលើដៃ"><option value="ខោលើដៃ"></datalist>
@@ -383,8 +415,8 @@
     var out = [], prev = null;
     Object.keys(w || {}).sort(function (a, b) { return sizeKey(a) - sizeKey(b); }).forEach(function (s) {
       var v = String(w[s] || '').trim(); if (!v) return;
-      var m = v.match(/(\d+(?:\.\d+)?)\s*(?:kg)?\s*[-–~]\s*(\d+(?:\.\d+)?)/i);
-      if (!m) { out.push(s + ' "' + v + '" is not a range'); return; }
+      var m = v.match(/^\s*(\d+(?:\.\d+)?)\s*(?:kg|គីឡូ)?\s*[-–—~]\s*(\d+(?:\.\d+)?)\s*(?:kg|គីឡូ)?\s*$/i);
+      if (!m) { out.push(s + ' "' + v + '" is not a plain kg range'); return; }
       var a = parseFloat(m[1]), b = parseFloat(m[2]), key = a + '-' + b;
       if (a >= b) out.push(s + ' ' + v + ' is backwards');
       if (prev && key === prev.key) out.push(s + ' same as ' + prev.s + ' (' + v + ')');
@@ -598,7 +630,7 @@
     else meta.appendChild(document.createTextNode(label));
     if (fit) meta.appendChild(el('span', 'fit', fit));
     cr.appendChild(meta);
-    if (editing) card.appendChild(pictureButtons(s));
+    if (editing) { card.appendChild(pictureButtons(s)); }
     if (note) card.appendChild(el('div', 'notev', '📝 ' + note));
 
     var w = (entry && entry.weights) || {};
@@ -690,7 +722,7 @@
     var d = state.slots[s.id], l = cardLabel(s.id, d, state.entries[String(d.code).toUpperCase()]), m = TYPEP.exec(l);
     return m ? m[0] : l;
   }
-  function showOne(s) { var c = {}; c[s.id] = state.slots[s.id].code; writeShow({ mode: 'one', slot: s.id, codes: c, label: shortLabel(s), id: Date.now() }); }
+  function showOne(s) { if (chartOf(s.id)) { showWeight('big', [s.id], null); return; } var c = {}; c[s.id] = state.slots[s.id].code; writeShow({ mode: 'one', slot: s.id, codes: c, label: shortLabel(s), id: Date.now() }); }
   function setPicHidden(s, hide) {
     var p = JSON.parse(JSON.stringify(state.slots[s.id])); if (hide) p.noImg = true; else delete p.noImg;
     write(s.id, p).catch(function (e) { alert(e.message); });
@@ -719,18 +751,19 @@
     return t;
   }
   function pictureButtons(s) {
-    var d = state.slots[s.id], row = el('div', 'picacts'), on = !!show && show.mode === 'one' && show.slot === s.id;
+    var d = state.slots[s.id], row = el('div', 'picacts'), on = !!show && (show.mode === 'one' || show.mode === 'big') && show.slot === s.id;
     var b = el('button', 'sbtn big', on ? 'Big: on live' : 'Show big'); b.type = 'button'; b.setAttribute('aria-pressed', String(on));
     if (!priceOf(s.id)) { b.disabled = true; b.textContent = 'No price'; }
     b.onclick = function () { showOne(s); }; row.appendChild(b);
     if (picId(d.img)) { var h = el('button', 'sbtn', d.noImg ? 'Use picture' : 'Hide picture'); h.type = 'button'; h.onclick = function () { setPicHidden(s, !d.noImg); }; row.appendChild(h); } else b.classList.add('only');
+    if (weightOn) { row.classList.add('kg'); row.appendChild(weightButtons(s)); }
     return row;
   }
   /* same text size on every card: measured from the narrowest card and the longest code */
   function fitCards() {
     var c = [].slice.call(grid.querySelectorAll('.card[data-key]')); if (!c.length) return;
     var w = Math.min.apply(null, c.map(function (x) { return x.clientWidth - 32; })), n = Math.max.apply(null, c.map(function (x) { return x.querySelector('.code').textContent.length; }));
-    grid.classList.toggle('narrow', w < 270); grid.style.setProperty('--cw', w + 'px'); grid.style.setProperty('--n', Math.max(3, n));
+    grid.classList.toggle('narrow', w < 270); grid.classList.toggle('tiny', w < 240); grid.style.setProperty('--cw', w + 'px'); grid.style.setProperty('--n', Math.max(3, n));
   }
   window.addEventListener('resize', fitCards);
   /* One tap clears the code. No pop-up: an Undo button waits in the bar for 8 seconds instead. */
@@ -767,6 +800,7 @@
       var d = state.slots[id]; if (d === undefined && !demo) return false;            /* not received yet */
       if (!d || d.code !== show.codes[id]) return true;
       if (!demo && state.entries[String(d.code).toUpperCase()] === undefined) return false;
+      if (weightMode(show)) return guidesSeen && (show.mode === 'big' ? !priceOf(id) : !chartOf(id));
       return !priceOf(id);
     });
     if (!over && !bad) return;
@@ -785,13 +819,102 @@
     usualBtn.setAttribute('aria-pressed', String(!show));
     keepBtn.disabled = !show; keepBtn.setAttribute('aria-pressed', String(!!show && !!show.keep));
     showNow.classList.toggle('on', !!show);
-    var name = !show ? 'Usual cards' : (show.mode === 'total' ? 'Outfit total' : 'Big card ' + show.codes[show.slot]) + (show.keep ? ' · stays on' : ' · ' + left + ' s');
+    var name = !show ? 'Usual cards' : (showName() || (show.mode === 'total' ? 'Outfit total' : 'Big card ' + show.codes[show.slot])) + (show.keep ? ' · stays on' : ' · ' + left + ' s');
     if (showNow.lastChild.textContent !== name) showNow.lastChild.textContent = name;
+    paintWeight();
   }
   totalBtn.onclick = function () { writeShow({ mode: 'total', codes: { shirt: state.slots.shirt.code, pants: state.slots.pants.code }, id: Date.now() }); };
   usualBtn.onclick = function () { writeShow(null); };
   keepBtn.onclick = function () { if (show) { var n = JSON.parse(JSON.stringify(show)); n.keep = !n.keep; writeShow(n); } };
   setInterval(paintShow, 250);
+
+  /* ---------- v1.17: weight guide ----------
+     Type the viewer's kg once. Every card answers with its own size here first, then the host chooses what goes on live.
+     Uses the kg saved in Live Log, or the shirt size guide. Only the number goes to the stream, never a viewer's name. */
+  var weightOn = false, guidesSeen = demo;  /* overlay-weight.js missing: this screen works as before */
+  /* Files uploaded one by one: until overlay.html and overlay-big.js know the weight cards too, no weight buttons here.
+     Looked at once, when this screen opens. Refresh OBS first, then this screen. */
+  function overlayReady() {
+    if (demo) return Promise.resolve(true);
+    function has(file, word) { return fetch(file, { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) { return t.indexOf(word) >= 0; }); }
+    return Promise.all([has('overlay.html', 'overlay-weight.js'), has('overlay-big.js', 'VHWeight')]).then(function (a) { return a[0] && a[1]; }).catch(function () { return false; });
+  }
+  function loadWeight() {
+    var t = document.createElement('script'); t.src = 'overlay-weight.js?v=1.19';
+    t.onload = function () {
+      var W = window.VHWeight;
+      if (!W || typeof W.chart !== 'function' || typeof W.lookup !== 'function' || !W.modes) { console.warn('Weight guide is not complete — this screen works without it'); return; }
+      overlayReady().then(function (ok) {
+        if (!ok) { console.warn('Weight guide: the new overlay files are not on the website yet — this screen works without it'); return; }
+        weightOn = true; document.getElementById('weightBar').hidden = false; document.getElementById('showbar').classList.add('kg'); requestRender();
+      });
+    };
+    t.onerror = function () { console.warn('Weight guide could not load — this screen works without it'); };
+    document.head.appendChild(t);
+  }
+  setTimeout(loadWeight, 0);  /* after this screen has started, never before */
+  var kgIn = document.getElementById('kgIn'), pairBtn = document.getElementById('pairBtn');
+  function weightMode(n) { return weightOn && !!n && !!VHWeight.modes[n.mode]; }
+  function chartOf(id) {
+    var d = state.slots[id]; if (!weightOn || !d || !d.code) return null;
+    var e = state.entries[String(d.code).toUpperCase()]; if (demo && e === undefined) e = null;
+    /* one bad record or a fault in the weight file must never stop this screen */
+    try { var c = VHWeight.chart(d, e, state.guides, guessKind(d, e)); return c && Array.isArray(c.rows) && c.rows.length ? c : null; }
+    catch (err) { console.warn('Weight guide: no sizes for ' + d.code, err); return null; }
+  }
+  function kgLoading(id) { var d = state.slots[id]; return !demo && !!d && !!d.code && state.entries[String(d.code).toUpperCase()] === undefined; }
+  function answer(c, kg) {
+    try { var r = VHWeight.lookup(c, kg); return r && typeof r.result === 'string' ? r : null; } catch (err) { console.warn('Weight guide: no answer', err); return null; }
+  }
+  /* one plain number only: 65, 65.5, 65,5 or 65kg. Never a part of other text (65-70, 154lb, 1e2). */
+  function viewerKg() { var m = /^\s*(\d{1,3}(?:[.,]\d*)?)\s*(?:kg?)?\s*$/i.exec(kgIn.value), n = m ? parseFloat(m[1].replace(',', '.')) : 0; return n >= 20 && n <= 200 ? n : null; }
+  function showWeight(mode, ids, kg) {
+    var n = { mode: mode, slot: ids[0], codes: {}, kinds: {}, kg: kg, id: Date.now() };
+    if (mode === 'big') n.label = shortLabel({ id: ids[0] });
+    ids.forEach(function (id) { var d = state.slots[id]; n.codes[id] = d.code; n.kinds[id] = guessKind(d, state.entries[String(d.code).toUpperCase()]); });
+    /* same product still on live: Keep on stays on for the next viewer and for Sizes only */
+    if (weightMode(show) && show.keep && Object.keys(show.codes).length === ids.length && ids.every(function (id) { return show.codes[id] === n.codes[id]; })) n.keep = true;
+    writeShow(n);
+  }
+  function sendReply(id) { var c = viewerKg() !== null && chartOf(id); if (c && answer(c, viewerKg())) showWeight(priceOf(id) ? 'big' : 'reply', [id], viewerKg()); }
+  function weightButtons(s) {
+    var row = el('div', 'wacts'); row.dataset.w = s.id;
+    var a = el('button', 'sbtn', 'Sizes only'), b = el('button', 'sbtn ans', ''); a.type = b.type = 'button';
+    a.onclick = function () { showWeight('sizes', [s.id], null); }; b.onclick = function () { sendReply(s.id); };
+    row.appendChild(a); row.appendChild(b); return row;
+  }
+  function nb(t) { return t.replace(/ /g, '\u00a0'); }  /* a size is never split over two lines */
+  function set(b, text, off, on) { if (b.textContent !== text) b.textContent = text; b.disabled = off; b.setAttribute('aria-pressed', String(on)); }
+  function paintWeight() {
+    if (!weightOn) return;
+    var kg = viewerKg(), two = [];
+    SLOTS.forEach(function (s) { if (chartOf(s.id)) two.push(s.id); }); two = two.slice(0, 2);
+    [].forEach.call(grid.querySelectorAll('[data-w]'), function (row) {
+      var id = row.dataset.w, c = chartOf(id), mine = weightMode(show) && show.mode !== 'pair' && show.slot === id, a = row.children[0], b = row.children[1];
+      if (!c) { set(a, kgLoading(id) ? 'Loading kg' : 'No kg saved', true, false); b.hidden = true; a.classList.add('only'); return; }
+      b.hidden = false; a.classList.remove('only');
+      set(a, 'Sizes only', false, mine && show.mode !== 'big' && show.kg === null);
+      if (kg === null) { set(b, 'Type kg first', true, false); return; }
+      var r = answer(c, kg); if (!r) { set(b, 'Not working', true, false); return; }
+      set(b, kg + ' kg → ' + nb(r.none ? 'no size' : r.result + (r.out ? ' sold out' : '')) + (r.sold ? ' ' + nb('(' + (/ \/ /.test(r.sold) ? r.sold.split(' / ').length : r.sold) + ' sold out)') : ''), false, mine && show.kg === kg);
+      b.classList.toggle('careful', r.none || r.out); b.classList.toggle('long', b.textContent.length > 24);
+    });
+    pairBtn.hidden = two.length < 2;
+    if (two.length === 2) set(pairBtn, state.slots[two[0]].code + ' + ' + state.slots[two[1]].code, kg === null, weightMode(show) && show.mode === 'pair');
+    pairBtn.onclick = function () { if (two.length === 2 && viewerKg() !== null) showWeight('pair', two, viewerKg()); };
+  }
+  kgIn.addEventListener('input', paintWeight);
+  kgIn.addEventListener('focus', function () { kgIn.select(); });
+  /* Enter sends only when there is one code it can mean */
+  kgIn.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var ids = SLOTS.map(function (s) { return s.id; }).filter(chartOf); if (ids.length === 1) sendReply(ids[0]);
+  });
+  function showName() {
+    if (!weightMode(show)) return null;
+    var codes = Object.keys(show.codes).map(function (k) { return show.codes[k]; }).join(' + ');
+    return show.kg === null ? (show.mode === 'big' ? 'Big card ' : 'Sizes ') + codes : show.kg + ' kg · ' + codes;
+  }
 
   var clearTimer = null;
   function showClear(v) {
@@ -837,7 +960,7 @@
       cols.push(3);
     }
     grid.style.gridTemplateColumns = cols.map(function (n) { return 'minmax(0, ' + n + 'fr)'; }).join(' ');
-    fitCards();
+    fitCards(); paintWeight();
   }
   setInterval(requestRender, 30000); /* keep the "stock X min ago" labels fresh */
 
@@ -963,7 +1086,7 @@
   kvc.doc('live_overlay_shown').onSnapshot(function (snap) { var c = snap.exists && snap.data().codes; rec.codes = c && typeof c === 'object' ? c : {}; showRec(); }, function () {});
   setInterval(showRec, 30000);
   kvc.doc('live_host_notes').onSnapshot(function (snap) { state.hostNotes = parseData(snap) || {}; requestRender(); }, function () {});
-  kvc.doc('live_overlay_guides').onSnapshot(function (snap) { state.guides = parseData(snap) || {}; requestRender(); }, function () {});
+  kvc.doc('live_overlay_guides').onSnapshot(function (snap) { state.guides = parseData(snap) || {}; guidesSeen = true; requestRender(); }, function () {});
   kvc.doc('live_overlay_settings').onSnapshot(function (snap) {
     var d = parseData(snap) || {};
     ['textSize', 'minText', 'width', 'mode', 'pops', 'style', 'clear'].forEach(function (k) { if (d[k] != null) state.settings[k] = d[k]; });

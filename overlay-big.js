@@ -1,5 +1,6 @@
 /* VHM big cards — "Outfit total" and "One code, big picture" on the stream overlay.
    Loaded by overlay.html. If this file cannot load, the usual cards keep working as before.
+   With overlay-weight.js: also the big picture with sizes and the weight answers.
    Shown only when the host screen asks (kv/live_overlay_show). Goes back to the usual cards by itself after 10 seconds.
    Pictures come from the shop's own Vrich, by the picture number sent with each code. Reads only, writes nothing. */
 (function(global){
@@ -126,8 +127,17 @@
    const entry=d=>state.entries[String(d.code).toUpperCase()];
    function cents(id){const d=slot(id);if(!d||!d.code)return 0;const e=entry(d);return Math.round((parseFloat(String((e&&e.price)||d.price||'').replace(/[^\d.]/g,''))||0)*100)}
    const ids=n=>Object.keys(n.codes||{});
+   // Weight cards (overlay-weight.js). Never for another code, never without a kg chart.
+   // It loads by itself and may be late, missing or broken. Then "big" is the usual picture and price, and the others are not shown.
+   const MODES={big:1,sizes:1,reply:1,pair:1},weight=n=>MODES[n.mode]===1;let broken=0;
+   function chart(n,id){
+     const W=global.VHWeight;if(!W||typeof W.chart!=='function'||broken===n.id)return null;
+     try{const c=W.chart(slot(id),entry(slot(id)),state.guides,(n.kinds||{})[id]);return c&&Array.isArray(c.rows)&&c.rows.length?c:null}catch(e){console.warn('Weight guide: no sizes for '+id,e);return null}
+   }
+   const validWeight=n=>ids(n).length===(n.mode==='pair'?2:1)&&(n.kg!=null||n.mode==='sizes'||n.mode==='big')&&(n.mode!=='big'||cents(ids(n)[0])>0)&&
+     ids(n).every(id=>{const d=slot(id);return !!d&&String(d.code)===String(n.codes[id])&&(n.mode==='big'||!!chart(n,id))});
    // Never a big card for another code, and never one without a price.
-   const valid=n=>ids(n).length>0&&(n.mode!=='total'||!!(n.codes.shirt&&n.codes.pants))&&(n.mode!=='one'||!!n.codes[n.slot])&&ids(n).every(id=>{const d=slot(id);return !!d&&String(d.code)===String(n.codes[id])&&cents(id)>0});
+   const valid=n=>weight(n)?validWeight(n):ids(n).length>0&&(n.mode!=='total'||!!(n.codes.shirt&&n.codes.pants))&&(n.mode!=='one'||!!n.codes[n.slot])&&ids(n).every(id=>{const d=slot(id);return !!d&&String(d.code)===String(n.codes[id])&&cents(id)>0});
 
    /* pictures: fetched as soon as a code is on stream, so they are ready before anybody asks */
    const pics={};
@@ -152,8 +162,9 @@
        if(!next){clearInterval(poll);return}
        const late=performance.now()-from>WAIT;
        const known=ids(next).every(id=>slot(id)&&entry(slot(id))!==undefined);
+       const sized=!weight(next)||ids(next).every(id=>!!chart(next,id));   // give the kg a moment to arrive
        const loaded=ids(next).every(id=>{const p=wanted(id);return !p||slot(id).noImg||fetchPic(p).state!=='wait'});
-       if(!late&&!(known&&loaded&&valid(next)))return;
+       if(!late&&!(known&&loaded&&sized&&valid(next)))return;
        clearInterval(poll);const n2=next;next=null;
        if(valid(n2))begin(n2);else end()
      };
@@ -162,7 +173,9 @@
    function begin(n){
      // The pictures that are ready now are the ones used. A slow one never swaps in later.
      const ok={};ids(n).forEach(id=>{const p=wanted(id);if(p&&fetchPic(p).state==='ok')ok[id]=p});
-     on={n,ok};t0=performance.now();cv.style.display='block';hold();
+     // The same picture is already up: it stays, only the answer moves.
+     const still=!!on&&on.n.mode==='big'&&n.mode==='big'&&on.n.slot===n.slot&&on.n.codes[n.slot]===n.codes[n.slot];
+     on={n,ok,still};t0=performance.now();cv.style.display='block';hold();
      clearInterval(beat);beat=setInterval(()=>{place();draw()},400);   // follows the game card if its size changes
      place();draw()
    }
@@ -185,10 +198,25 @@
      return Math.max(TOP,(e.getBoundingClientRect().bottom-s.top)*k+16)
    }
    const pic=id=>{const d=slot(id),p=wanted(id);return p&&!d.noImg&&on.ok[id]===p?pics[p].im:null};
+   /* A drawing error must never leave the live empty: first without the sizes, then back to the usual cards. */
    function draw(){
+     try{drawNow()}catch(e){
+       console.warn('Big card problem',e);cv.width=1080;if(!on)return;
+       if(weight(on.n)&&on.n.mode==='big'&&broken!==on.n.id){broken=on.n.id;draw()}else end()
+     }
+   }
+   function drawNow(){
      cancelAnimationFrame(raf);if(!on)return;
      const n=on.n,t=slow?4:Math.min(4,(performance.now()-t0)/1000),k=Math.max(.8,Math.min(1.1,(Number(state.settings.textSize)||20)/20));
-     g.clearRect(0,0,1080,1920);g.save();g.translate(RIGHT,bigTop());g.scale(k,k);g.translate(-RIGHT,-TOP);
+     const top=bigTop();
+     g.clearRect(0,0,1080,1920);g.save();g.translate(RIGHT,top);g.scale(k,k);
+     const c=weight(n)?ids(n).map(id=>chart(n,id)):[];
+     if(weight(n)&&n.mode!=='big'&&!c.every(Boolean)){g.restore();end();return}
+     if(c.length&&c.every(Boolean)){
+       global.VHWeight.paint(g,n.mode,t,c[0],n.kg==null?null:n.kg,c[1],n.mode==='big'?{im:pic(n.slot),price:money(cents(n.slot)),label:n.label,still:on.still,room:(1360-top)/k}:{});
+       g.restore();if(t<4)raf=requestAnimationFrame(draw);return
+     }
+     g.translate(-RIGHT,-TOP);
      if(n.mode==='total')paint(g,'total',t,{top:slot('shirt').code,bottom:slot('pants').code,shirt:cents('shirt'),pants:cents('pants'),pics:{top:pic('shirt'),bottom:pic('pants')}});
      else{const s=n.slot,c=cents(s),im=pic(s),code=slot(s).code;paint(g,'one',t,{top:code,bottom:code,shirt:c,pants:c,label:n.label,pics:{top:im,bottom:im}},/^ខោ/.test(n.label||'')?'bottom':'top')}
      g.restore();if(t<4)raf=requestAnimationFrame(draw)

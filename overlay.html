@@ -12,6 +12,8 @@
   Options in the link:
     ?slot=shirt|pants|hand|hand2   show only that one card (place it yourself in OBS)
     ?demo=1                        sample cards, no database (for setting up OBS)
+  v1.18: big cards no longer wait for the weight file.
+  v1.17: weight guide from overlay-weight.js (big picture with sizes, sizes only, answer for a viewer's kg). Without that file nothing changes.
   v1.16: big cards (Outfit total / One code big picture) from overlay-big.js, shown only when the host screen asks
          (kv/live_overlay_show), then back to the usual cards by itself. The game card stays. Without that file nothing changes.
   v1.15: no folding — 3+ cards all stay full cards, as before v1.14 (if they no longer fit the screen,
@@ -351,7 +353,12 @@
   var big = null, bigWait = null;
   function loadBig() {
     if (onlySlot) return;  /* ?slot=… sources show one card only */
-    var t = el('script'); t.src = 'overlay-big.js';
+    /* The weight file loads beside the big cards, never before them: slow or missing, everything else still works. */
+    var w = el('script'); w.src = 'overlay-weight.js?v=1.19';
+    w.onload = function () { if (big) big.changed(); };
+    w.onerror = function () { console.warn('Weight guide could not load — big cards work without it'); };
+    document.head.appendChild(w);
+    var t = el('script'); t.src = 'overlay-big.js?v=1.19';
     t.onload = function () { big = window.VHMBigOverlay.create({ stage: stage, col: col, state: state }); if (bigWait) { big.show(bigWait[0], bigWait[1]); bigWait = null; } };
     t.onerror = function () { console.warn('Big cards could not load — the usual cards stay'); };
     document.head.appendChild(t);
